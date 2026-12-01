@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <style>
+    .house { stroke: #171a17; }
+    .sun { fill: #a98232; }
+    @media (prefers-color-scheme: dark) {
+      .house { stroke: #f5f2eb; }
+      .sun { fill: #d4af37; }
+    }
+  </style>
+  <path class="house" d="M20 57H6V24L32 6l26 18v33H44L20 32v25m24 0V34" fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle class="sun" cx="44" cy="23" r="4.4"/>
+</svg>
