@@ -1,33 +1,42 @@
-# Ntlo web frontend
+# Ntlo web app
 
-A React and TypeScript prototype for the Ntlo accommodation marketplace. Use the **Preview as** selector to open the Guest, Property or Admin workspace. The preview opens in dark mode and remembers the theme you choose. The branded splash appears on the first visit in each browser tab and can be dismissed immediately with **Continue to Ntlo**.
+The React and TypeScript frontend for the Ntlo accommodation marketplace. Guests sign up or log in to request stays, providers manage requests in the Property workspace, and admins use the Admin workspace. The app remembers the theme you choose. The branded splash appears on the first visit in each browser tab and can be dismissed with **Continue to Ntlo**.
 
 ## Run locally
 
-Requires Node.js 22.12 or later on a supported release line.
+Requires Node.js 22.12 or later. Run the web app together with the API from the repo root, because sign-up and log-in need the API:
 
 ```sh
-npm ci   # run from the repo root
-npm run dev:web
+npm ci
+npm run dev
 ```
 
-Open the localhost URL printed by Vite. Run `npm run build` to type-check TypeScript and build the static site. Run `npm run preview` to serve that build locally.
+Open http://localhost:5173. Run `npm run build` to type-check and build the static site, and `npm run preview` to serve that build.
 
 ## Try the main flows
 
-1. As **Guest**, select Pretoria and future dates. Keep Comfort and the default 10 km range, then select **Request a stay**. Copy the request reference if you want to use it in search.
-2. Switch to **Property** and open the incoming request. Respond as the assigned provider. Decline to see the same request move to the next provider, or accept to hold space. An unanswered offer expires after five minutes.
-3. Switch back to **Guest**, review the accepted property and total, then confirm the demo booking. If you accept the first offer, you can also request the same-price alternate before checkout.
-4. Switch to **Admin** and open **Matching Monitor**. Search for the reference to see the complete request history. Confirmed requests appear in **Bookings**.
+Sample accounts use the development password `ntlo-demo-2026` (see the root README).
 
-The three workspaces share one browser-local record and the same request reference. Matching considers verification, date overlap with accepted and confirmed requests, calendar blocks and room requirements. It uses sample property capacity and rates. Other dashboard records and financial examples are fixtures. Use fictional names. All actions are simulated.
+1. As a **guest**, select Pretoria and future dates. Keep Comfort and the default 10 km range, then select **Request a stay**.
+2. Log in as `olive@example.test` and open the incoming request in the Property workspace. Decline to see the request move to the next provider, or accept to hold space. An unanswered offer expires after five minutes.
+3. Back as the guest, review the accepted property and total, then confirm the booking. If the first offer was accepted, you can also request a same-price alternate before confirming.
+4. Log in as `admin@example.test` and open **Matching Monitor** to see the full request history. Confirmed requests appear in **Bookings**.
 
-## Integration points
+**Still running in the browser:** stay requests, matching, rooms and calendar blocks are kept in the browser's local storage until the dispatch phase moves them to the API. Each request belongs to the guest who made it, and a provider sees only requests, rooms and figures for the properties they own (from the API, plus any they register). Payments, payouts, disputes and user management aren't live yet, and those admin pages say so. No payment is taken.
 
-Local fixtures work with an empty environment configuration. The shared dispatch state is in `src/features/dispatch/model.ts`. A production implementation would move provider offers, deadlines, inventory holds and confirmation to a backend. To connect a compatible service later, copy `.env.example` to `.env.local` and configure the endpoints.
+## Code layout
 
-- `VITE_GRAPHQL_URL` enables the guest stay query in `src/services.ts`. Its provisional response includes the stay's city, category, distance, rate and room capacity.
-- `VITE_SOCKET_URL` connects the guest client to a Socket.IO server using WebSocket transport. The preview accepts a string payload on the `notification` event. Socket.IO requires a compatible Socket.IO server.
-- `VITE_ENABLE_PREVIEWS=false` hides the development role switcher and its Property and Admin routes. A production implementation requires server-side authentication and authorisation.
+- `src/style.css` is organised into numbered sections, built on the tokens in section 1 (colour, type, spacing, radius and control heights). Use the tokens instead of new raw values.
+- `src/Auth.tsx` and `src/account.ts` are the sign-up and log-in screens and the account client.
+- The dispatch rules come from `@ntlo/shared`, so the web app and the API run the same logic.
+- Format code with `npm run format` from the repo root.
+
+## Configuration
+
+Copy `.env.example` to `.env.local` to change these:
+
+- `VITE_GRAPHQL_URL` enables the guest stay query in `src/services.ts`.
+- `VITE_SOCKET_URL` connects the guest client to the API's Socket.IO server. It accepts a string payload on the `notification` event.
+- `VITE_ENABLE_PREVIEWS=true` shows the "Preview as" role switcher for demos. It opens the Property and Admin workspaces without logging in, so never enable it in production.
 
 Illustrative accommodation photography from Unsplash is bundled in `public/photos`.
