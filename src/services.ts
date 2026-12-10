@@ -1,18 +1,39 @@
 import { parse, print } from 'graphql'
 import { io } from 'socket.io-client'
+import type { Stay } from '@ntlo/shared'
 
 const config = import.meta.env
-export const staySearch = parse(`query SearchStays($destination: String!) {
-  stays(destination: $destination) { name city image type rate score text features capacity rooms distance categories }
+const stayFields =
+  'name city image type rate score text features capacity rooms categories latitude longitude distance'
+const staySearch = parse(`query SearchStays($latitude: Float, $longitude: Float, $radiusKm: Float) {
+  stays(latitude: $latitude, longitude: $longitude, radiusKm: $radiusKm) { ${stayFields} }
 }`)
+// In development Vite proxies /graphql to the API.
+const endpoint = config.VITE_GRAPHQL_URL || '/graphql'
+
+let everyStay: Promise<Stay[]> | undefined
+/** Every verified property, loaded once per page visit. */
+export function loadStays() {
+  everyStay ??= queryGraphQL<{ stays: Stay[] }>(staySearch, {}).then(
+    result => result.stays,
+    error => {
+      everyStay = undefined // Let the next call try again.
+      throw error
+    },
+  )
+  return everyStay
+}
+/** Verified properties within radiusKm of a point, nearest first. */
+export async function staysNear(latitude: number, longitude: number, radiusKm: number, signal?: AbortSignal) {
+  return (await queryGraphQL<{ stays: Stay[] }>(staySearch, { latitude, longitude, radiusKm }, signal)).stays
+}
 
 export async function queryGraphQL<T>(
   document: ReturnType<typeof parse>,
   variables: Record<string, unknown>,
   signal?: AbortSignal,
 ) {
-  if (!config.VITE_GRAPHQL_URL) throw new Error('GraphQL endpoint is not configured')
-  const response = await fetch(config.VITE_GRAPHQL_URL, {
+  const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ query: print(document), variables }),

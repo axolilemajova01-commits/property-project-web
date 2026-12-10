@@ -17,7 +17,7 @@ Open http://localhost:5173. Run `npm run build` to type-check and build the stat
 
 Sample accounts use the development password `ntlo-demo-2026` (see the root README).
 
-1. As a **guest**, select Pretoria and future dates. Keep Comfort and the default 10 km range, then select **Request a stay**.
+1. As a **guest**, type a town such as Pretoria or Sandton, pick it from the suggestions, and choose future dates. The requirements page previews which verified properties match before you sign up. Keep Comfort and the default 10 km range, then select **Request a stay**.
 2. Log in as `olive@example.test` and open the incoming request in the Property workspace. Decline to see the request move to the next provider, or accept to hold space. An unanswered offer expires after five minutes.
 3. Back as the guest, review the accepted property and total, then confirm the booking. If the first offer was accepted, you can also request a same-price alternate before confirming.
 4. Log in as `admin@example.test` and open **Matching Monitor** to see the full request history. Confirmed requests appear in **Bookings**.
@@ -35,7 +35,7 @@ Sample accounts use the development password `ntlo-demo-2026` (see the root READ
 
 Copy `.env.example` to `.env.local` to change these:
 
-- `VITE_GRAPHQL_URL` enables the guest stay query in `src/services.ts`.
+- `VITE_GRAPHQL_URL` points the app at another API. It defaults to `/graphql`, which Vite proxies to the local API.
 - `VITE_SOCKET_URL` connects the guest client to the API's Socket.IO server. It accepts a string payload on the `notification` event.
 - `VITE_ENABLE_PREVIEWS=true` shows the "Preview as" role switcher for demos. It opens the Property and Admin workspaces without logging in, so never enable it in production.
 

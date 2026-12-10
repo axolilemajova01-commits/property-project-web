@@ -191,8 +191,9 @@ function App() {
   // Signed-out visitors who open an account page are sent to log in, then brought back.
   const locked = !auth && role === 'guest' && !account && accountPages.has(page)
   useEffect(() => {
-    if (ready && locked) location.replace('#login')
-  }, [ready, locked])
+    // Sending a request is usually someone's first step, so offer sign-up; the screen links to log in.
+    if (ready && locked) location.replace(page === 'matching' ? '#signup' : '#login')
+  }, [ready, locked, page])
   if (showSplash) return <Splash onContinue={dismissSplash} />
   if (locked) return null
   if (auth)

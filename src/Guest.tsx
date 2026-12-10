@@ -16,14 +16,49 @@ import {
   UserRound,
   Users,
 } from 'lucide-react'
-import { addDays, amenities, categories, dateLabel, localDate, money, stays, type Stay } from './data'
-import { connectRealtime, queryGraphQL, staySearch } from './services'
-import { nightsFor, priceFor, type DispatchAction, type StayRequest } from './features/dispatch/model'
+import { addDays, amenities, categories, dateLabel, localDate, money, type Stay } from './data'
+import { connectRealtime, loadStays, staysNear } from './services'
+import {
+  distanceKm,
+  findPlace,
+  nightsFor,
+  places,
+  priceFor,
+  suitableStays,
+  type DispatchAction,
+  type StayRequest,
+} from './features/dispatch/model'
+import { PlaceField } from './PlaceField'
 import { RequestHistory } from './features/dispatch/RequestHistory'
 import type { Account } from './account'
 import { Badge, Empty, Logo, PageTitle, Theme, useDraft, useStored } from './ui'
 
-const cities = [...new Set(stays.map(stay => stay.city))]
+const distanceOptions = [5, 10, 25, 50]
+/** "4.2 km" close by, "511 km" far away. */
+const km = (distance: number) => (distance < 10 ? distance.toFixed(1) : Math.round(distance)) + ' km'
+/** The searchable place closest to a property, so its card opens a search that finds it. */
+function nearestPlace(stay: Stay) {
+  return places.reduce((best, place) => (distanceKm(place, stay) < distanceKm(best, stay) ? place : best))
+}
+/** Search limits: book up to a year ahead, for at most 30 nights, with up to 12 guests in up to 6 rooms. */
+const maxDaysAhead = 365
+const maxNights = 30
+const maxGuests = 12
+const maxRooms = 6
+type Search = { destination: string; start: string; end: string; guests: number; rooms: number }
+/** Returns what's wrong with a search, or an empty string when it can be sent. */
+function checkSearch({ destination, start, end, guests, rooms }: Search, today: string) {
+  if (!destination) return 'Choose a destination.'
+  if (!findPlace(destination)) return 'Choose a town, city or suburb from the suggestions.'
+  if (!start || !end) return 'Choose your check-in and check-out dates.'
+  if (start < today) return 'Check-in can’t be in the past.'
+  if (start > addDays(today, maxDaysAhead)) return 'You can book up to a year ahead.'
+  if (end <= start) return 'Check-out must be after check-in.'
+  if (end > addDays(start, maxNights)) return 'Stays can be up to ' + maxNights + ' nights.'
+  if (!(guests >= 1 && guests <= maxGuests)) return 'Choose between 1 and ' + maxGuests + ' guests.'
+  if (!(rooms >= 1 && rooms <= Math.min(maxRooms, guests))) return 'Each room needs at least one guest.'
+  return ''
+}
 export function Guest({
   account,
   onLogOut,
@@ -60,6 +95,26 @@ export function Guest({
   const [profile, setProfile] = useStored('ntlo-profile-' + (account?.id ?? 'guest'), { phone: '' })
   const [notice, setNotice] = useState('')
   const [profileSaved, setProfileSaved] = useState(false)
+  useEffect(() => {
+    if (start && start < localDate()) {
+      setStart('')
+      setEnd('')
+    }
+  }, [start, setStart, setEnd])
+  const [catalogue, setCatalogue] = useState<Stay[]>()
+  const [catalogueError, setCatalogueError] = useState(false)
+  useEffect(() => {
+    let current = true
+    loadStays().then(
+      list => current && setCatalogue(list),
+      () => current && setCatalogueError(true),
+    )
+    return () => {
+      current = false
+    }
+  }, [])
+  const place = findPlace(destination)
+  const searchProblem = checkSearch({ destination, start, end, guests, rooms }, localDate())
   const active = requests.find(item => item.ref === reference)
   const match = active?.provider
   const trips = [
@@ -90,16 +145,31 @@ export function Guest({
     const controller = new AbortController()
     async function find() {
       try {
-        const available = import.meta.env.VITE_GRAPHQL_URL
-          ? (await queryGraphQL<{ stays: Stay[] }>(staySearch, { destination }, controller.signal)).stays
-          : stays
+        // Fresh from the API: verified properties within the guest's distance of the chosen place.
+        const available = await staysNear(
+          place!.latitude,
+          place!.longitude,
+          Number(distance),
+          controller.signal,
+        )
         if (controller.signal.aborted) return
         const ref = 'NT-' + crypto.randomUUID().slice(0, 8).toUpperCase()
         dispatch({
           type: 'submit',
           ref,
           guestId: account?.id ?? '',
-          details: { destination, start, end, guests, rooms, category, options, distance: Number(distance) },
+          details: {
+            destination: place!.name,
+            latitude: place!.latitude,
+            longitude: place!.longitude,
+            start,
+            end,
+            guests,
+            rooms,
+            category,
+            options,
+            distance: Number(distance),
+          },
           stays: available,
         })
         go('request/' + ref)
@@ -110,7 +180,8 @@ export function Guest({
         }
       }
     }
-    if (!destination || start < today || end <= start) {
+    if (searchProblem) {
+      setFeedback(searchProblem)
       go('requirements')
       return
     }
@@ -119,10 +190,25 @@ export function Guest({
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [page, destination, start, end, today, guests, rooms, options, category, distance, go, dispatch])
+  }, [
+    page,
+    searchProblem,
+    place,
+    start,
+    end,
+    guests,
+    rooms,
+    options,
+    category,
+    distance,
+    go,
+    dispatch,
+    account,
+  ])
   function search(event: FormEvent) {
     event.preventDefault()
-    setFeedback('')
+    // The requirements page shows the problem, if any, above its button.
+    setFeedback(searchProblem)
     go('requirements')
   }
   function confirm(event: FormEvent<HTMLFormElement>) {
@@ -137,21 +223,13 @@ export function Guest({
   function fields() {
     return (
       <>
-        <label className="search-field">
-          <MapPin />
-          <span>
-            Destination
-            <select required value={destination} onChange={e => setDestination(e.target.value)}>
-              <option value="" disabled>
-                Where to?
-              </option>
-              {cities.map(city => (
-                <option key={city}>{city}</option>
-              ))}
-            </select>
-          </span>
-          <ChevronDown className="select-chevron" size={14} />
-        </label>
+        <PlaceField
+          value={destination}
+          onChange={value => {
+            setDestination(value)
+            setFeedback('')
+          }}
+        />
         <label className="search-field">
           <CalendarDays />
           <span>
@@ -161,10 +239,14 @@ export function Guest({
               type="date"
               required
               min={today}
+              max={addDays(today, maxDaysAhead)}
               value={start}
               onChange={e => {
-                setStart(e.target.value)
-                if (end <= e.target.value) setEnd('')
+                const next = e.target.value
+                setStart(next)
+                setFeedback('')
+                // Keep check-out valid: default to one night, and keep it within the longest stay.
+                if (next && (!end || end <= next || end > addDays(next, maxNights))) setEnd(addDays(next, 1))
               }}
             />
           </span>
@@ -178,8 +260,12 @@ export function Guest({
               type="date"
               required
               min={start ? addDays(start, 1) : addDays(today, 1)}
+              max={addDays(start || today, maxNights)}
               value={end}
-              onChange={e => setEnd(e.target.value)}
+              onChange={e => {
+                setEnd(e.target.value)
+                setFeedback('')
+              }}
             />
           </span>
         </label>
@@ -187,8 +273,17 @@ export function Guest({
           <Users />
           <span>
             Guests
-            <select aria-label="Guests" value={guests} onChange={e => setGuests(Number(e.target.value))}>
-              {Array.from({ length: 12 }, (_, i) => (
+            <select
+              aria-label="Guests"
+              value={guests}
+              onChange={e => {
+                const next = Number(e.target.value)
+                setGuests(next)
+                // Each room needs at least one guest.
+                if (rooms > next) setRooms(next)
+              }}
+            >
+              {Array.from({ length: maxGuests }, (_, i) => (
                 <option value={i + 1} key={i}>
                   {i + 1} {i === 0 ? 'guest' : 'guests'}
                 </option>
@@ -254,7 +349,7 @@ export function Guest({
                 View all stays <ArrowRight size={16} />
               </button>
             </div>
-            {stayCards(stays.slice(0, 3))}
+            {stayCards(catalogue?.slice(0, 3))}
           </section>
           <section className="wrap how">
             <h2>How Ntlo works</h2>
@@ -290,7 +385,7 @@ export function Guest({
       content = (
         <div className="wrap inner">
           <PageTitle title="Explore stays" description="Browse verified accommodation across South Africa." />
-          {stayCards(stays)}
+          {stayCards(catalogue)}
         </div>
       )
       break
@@ -306,8 +401,8 @@ export function Guest({
               className="panel form-stack"
               onSubmit={e => {
                 e.preventDefault()
-                setFeedback('')
-                go('matching')
+                setFeedback(searchProblem)
+                if (!searchProblem) go('matching')
               }}
             >
               <h2>Stay details</h2>
@@ -315,19 +410,18 @@ export function Guest({
                 {fields()}
                 <label>
                   Rooms
-                  <input
-                    type="number"
-                    min="1"
-                    max="6"
-                    value={rooms}
-                    required
-                    onChange={e => setRooms(e.target.valueAsNumber)}
-                  />
+                  <select value={rooms} onChange={e => setRooms(Number(e.target.value))}>
+                    {Array.from({ length: Math.min(maxRooms, guests) }, (_, i) => (
+                      <option value={i + 1} key={i}>
+                        {i + 1} {i === 0 ? 'room' : 'rooms'}
+                      </option>
+                    ))}
+                  </select>
                 </label>
                 <label>
                   Maximum distance
                   <select value={distance} onChange={e => setDistance(e.target.value)}>
-                    {['5', '10', '25', '50'].map(km => (
+                    {distanceOptions.map(km => (
                       <option key={km} value={km}>
                         {km} km
                       </option>
@@ -390,16 +484,19 @@ export function Guest({
                 </p>
               )}
               <button className="primary">
-                {account ? 'Request a stay' : 'Log in to request'} <ArrowRight size={18} />
+                {account ? 'Request a stay' : 'Sign up to send your request'} <ArrowRight size={18} />
               </button>
-              {!account && <small>We’ll keep your search while you log in or sign up.</small>}
+              {!account && (
+                <small>Already have an account? You can log in instead. We’ll keep your search.</small>
+              )}
             </form>
-            <aside className="panel sticky">
-              <h2>{destination || 'Your stay'}</h2>
+            <aside className="panel sticky form-stack">
+              <h2>{place?.name ?? 'Your stay'}</h2>
               {staySummary}
               <p>
                 Within {distance} km · {category}
               </p>
+              {matchPreview()}
             </aside>
           </div>
         </div>
@@ -479,7 +576,9 @@ export function Guest({
                     <p>{accepted.text}</p>
                     <h3>Why this fits</h3>
                     <p>
-                      <BedDouble size={16} /> {active.category} · {accepted.distance} km from your destination
+                      <BedDouble size={16} /> {active.category}
+                      {accepted.distance !== undefined &&
+                        ' · ' + km(accepted.distance) + ' from ' + active.destination}
                     </p>
                     <div className="chips">
                       {accepted.features.map(feature => (
@@ -832,7 +931,74 @@ export function Guest({
         </div>
       )
   }
-  function stayCards(list: Stay[]) {
+  /** What this search would match right now, so guests know before they sign up. */
+  function matchPreview() {
+    if (!place) return <p className="match-preview">Choose a destination to see matching properties.</p>
+    if (catalogueError) return null
+    if (!catalogue) return <p className="match-preview">Checking properties…</p>
+    const details = {
+      destination: place.name,
+      latitude: place.latitude,
+      longitude: place.longitude,
+      start,
+      end,
+      guests,
+      rooms,
+      category,
+      options,
+      distance: Number(distance),
+    }
+    const suitable = suitableStays(details, catalogue)
+    const matches = suitable.filter(stay => stay.distance <= details.distance)
+    if (matches.length) {
+      const from = Math.min(...matches.map(stay => stay.rate))
+      return (
+        <div className="match-preview found" role="status">
+          <b>
+            {matches.length} verified {matches.length === 1 ? 'property matches' : 'properties match'} your
+            search
+          </b>
+          <ul>
+            {matches.slice(0, 3).map(stay => (
+              <li key={stay.name}>
+                {stay.name}
+                <small>{km(stay.distance)} away</small>
+              </li>
+            ))}
+          </ul>
+          <p>
+            From {money(from)} per room per night. Availability is confirmed when a property accepts your
+            request.
+          </p>
+        </div>
+      )
+    }
+    const nearest = suitable[0]
+    const wider = nearest && distanceOptions.find(km => km >= nearest.distance)
+    return (
+      <div className="match-preview" role="status">
+        <b>
+          No verified properties within {details.distance} km of {place.name} match yet.
+        </b>
+        {nearest && (
+          <p>
+            Nearest match: {nearest.name}, {km(nearest.distance)} away.
+          </p>
+        )}
+        {wider ? (
+          <button type="button" className="outline" onClick={() => setDistance(String(wider))}>
+            Search within {wider} km
+          </button>
+        ) : (
+          <p>Try another destination, or change your room category or requirements.</p>
+        )}
+      </div>
+    )
+  }
+  function stayCards(list?: Stay[]) {
+    if (catalogueError) return <Empty>We couldn’t load properties. Refresh the page to try again.</Empty>
+    if (!list) return <Empty>Loading properties…</Empty>
+    if (!list.length) return <Empty>No verified properties yet.</Empty>
     return (
       <div className="grid three">
         {list.map(stay => (
@@ -840,7 +1006,7 @@ export function Guest({
             className="stay-card"
             key={stay.name}
             onClick={() => {
-              setDestination(stay.city)
+              setDestination(nearestPlace(stay).name)
               setFeedback('')
               go('requirements')
             }}

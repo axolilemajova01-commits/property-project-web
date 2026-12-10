@@ -2,6 +2,7 @@ import { type Stay } from '@ntlo/shared'
 
 export { addDays, amenities, categories, localDate, type Stay } from '@ntlo/shared'
 
+/** Local copy of the seeded properties. The Property and Admin workspaces still keep inventory in the browser. */
 export const stays: Stay[] = [
   {
     name: 'The Olive Guesthouse',
@@ -14,7 +15,8 @@ export const stays: Stay[] = [
     features: ['Parking', 'Kitchen', 'Backup power'],
     capacity: 2,
     rooms: 4,
-    distance: 4,
+    latitude: -25.7487,
+    longitude: 28.238,
     categories: ['Basic', 'Comfort', 'Premium'],
   },
   {
@@ -28,7 +30,8 @@ export const stays: Stay[] = [
     features: ['Parking', 'Pets', 'Backup power'],
     capacity: 6,
     rooms: 6,
-    distance: 9,
+    latitude: -23.8885,
+    longitude: 29.4862,
     categories: ['Comfort', 'Premium', 'Group'],
   },
   {
@@ -42,7 +45,8 @@ export const stays: Stay[] = [
     features: ['Parking', 'Kitchen', 'Wheelchair accessibility'],
     capacity: 4,
     rooms: 5,
-    distance: 6,
+    latitude: -26.079,
+    longitude: 28.058,
     categories: ['Comfort', 'Premium', 'Group'],
   },
   {
@@ -56,7 +60,8 @@ export const stays: Stay[] = [
     features: ['Parking', 'Kitchen', 'Backup power'],
     capacity: 2,
     rooms: 4,
-    distance: 7,
+    latitude: -25.77,
+    longitude: 28.237,
     categories: ['Basic', 'Comfort', 'Premium'],
   },
 ]
