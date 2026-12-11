@@ -49,7 +49,7 @@ const accountPages = new Set([
 ])
 function needsAccount(path: string) {
   const [section, page] = path.split('/')
-  return section === 'guest' && accountPages.has(page)
+  return section === 'property' || section === 'admin' || (section === 'guest' && accountPages.has(page))
 }
 function homeFor(account: Account) {
   return account.role === 'provider'
@@ -152,8 +152,17 @@ function App() {
     // Sending a request is usually someone's first step, so offer sign-up; the screen links to log in.
     if (ready && locked) location.replace(page === 'matching' ? '#signup' : '#login')
   }, [ready, locked, page])
+  // The guest pages are for guest accounts. Providers and admins always land in their own workspace.
+  const elsewhere = !auth && !preview && role === 'guest' && account && account.role !== 'guest'
+  // A workspace address this visitor can't open: log in first, or for a guest, go to the guest home.
+  const section = hash.slice(1).split('/')[0]
+  const closed = ready && !auth && (section === 'property' || section === 'admin') && section !== role
+  useEffect(() => {
+    if (elsewhere) location.replace('#' + homeFor(account))
+    else if (closed) location.replace(account ? '#guest/home' : '#login')
+  }, [elsewhere, closed, account])
   if (showSplash) return <Splash onContinue={dismissSplash} />
-  if (locked) return null
+  if (locked || elsewhere || closed) return null
   if (auth)
     return (
       <AuthScreen
@@ -239,9 +248,14 @@ function App() {
           go={go}
           dark={dark}
           toggle={toggle}
-          switchRole={() => {
-            location.hash = 'guest/home'
-          }}
+          // Only previews switch between sides; an account stays in its own workspace.
+          switchRole={
+            preview
+              ? () => {
+                  location.hash = 'guest/home'
+                }
+              : undefined
+          }
         />
       )}
     </>

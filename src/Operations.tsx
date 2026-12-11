@@ -144,7 +144,8 @@ export function Operations({
   page: string
   reference?: string
   go: (page: string) => void
-  switchRole: () => void
+  /** Opens the guest side. Only given in preview mode. */
+  switchRole?: () => void
   dark: boolean
   toggle: () => void
   requestsInFlight: StayRequest[]
@@ -979,9 +980,11 @@ export function Operations({
             </button>
           ))}
         </nav>
-        <button className="plain" onClick={switchRole}>
-          Guest home <ArrowRight size={16} />
-        </button>
+        {switchRole && (
+          <button className="plain" onClick={switchRole}>
+            Guest home <ArrowRight size={16} />
+          </button>
+        )}
       </aside>
       <main className="workspace-main">
         <header className="workspace-header">
