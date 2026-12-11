@@ -76,7 +76,6 @@ export const properties: RecordItem[] = [
     detail: stay.city + ' · ' + stay.rooms + ' rooms',
     status: 'Verified',
   })),
-  { id: 'PR-104', name: 'Riverside BNB', detail: 'Midrand · 4 rooms', status: 'Pending' },
 ]
 export const baseRooms: Room[] = [
   {

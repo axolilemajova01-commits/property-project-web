@@ -76,6 +76,16 @@ function App() {
   const [propertyList, setProperties] = useStored('ntlo-properties', properties)
   const [rooms, setRooms] = useStored('ntlo-rooms', baseRooms)
   const [blocks, setBlocks] = useStored<Record<string, boolean>>('ntlo-blocks', {})
+  // Browsers that opened earlier versions still store the removed sample properties: drop them once.
+  useEffect(() => {
+    const retired = new Set(['Thaba View Lodge', 'Morningside Suites', 'Jacaranda House', 'Riverside BNB'])
+    setProperties(list =>
+      list.some(item => retired.has(item.name)) ? list.filter(item => !retired.has(item.name)) : list,
+    )
+    setRooms(list =>
+      list.some(room => retired.has(room.property)) ? list.filter(room => !retired.has(room.property)) : list,
+    )
+  }, [setProperties, setRooms])
   const bookingView =
     account?.role === 'guest' && role === 'guest'
       ? 'guest'
