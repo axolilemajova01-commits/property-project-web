@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { MapPin } from 'lucide-react'
-import { findPlace, suggestPlaces, type Place } from '@ntlo/shared'
+import { findPlace, suggestPlaces, type Place } from './shared'
 
 const notAPlace = 'Choose a town, city or suburb from the suggestions.'
 

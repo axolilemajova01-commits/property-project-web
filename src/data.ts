@@ -1,6 +1,6 @@
-import { type Stay } from '@ntlo/shared'
+import { type Stay } from './shared'
 
-export { addDays, amenities, categories, localDate, type Stay } from '@ntlo/shared'
+export { addDays, amenities, categories, localDate, type Stay } from './shared'
 
 /** Local copy of the seeded properties. The Property and Admin workspaces still keep inventory in the browser. */
 export const stays: Stay[] = [

@@ -11,7 +11,7 @@ import {
   Timer,
   Wallet,
 } from 'lucide-react'
-import { checkPassword, type PasswordCheck } from '@ntlo/shared'
+import { checkPassword, type PasswordCheck } from './shared'
 import type { Account, AuthError, SignUpInput } from './account'
 import { BrandMark } from './Brand'
 

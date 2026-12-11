@@ -1,21 +1,23 @@
 # Ntlo web app
 
-The React and TypeScript frontend for the Ntlo accommodation marketplace. Guests sign up or log in to request stays, providers manage requests in the Property workspace, and admins use the Admin workspace. The app remembers the theme you choose. The branded splash appears on the first visit in each browser tab and can be dismissed with **Continue to Ntlo**.
+The React and TypeScript frontend for the Ntlo accommodation marketplace. The backend lives in the separate **ntlo-api** repo. Guests sign up or log in to request stays, providers manage requests in the Property workspace, and admins use the Admin workspace. The app remembers the theme you choose. The branded splash appears on the first visit in each browser tab and can be dismissed with **Continue to Ntlo**.
 
 ## Run locally
 
-Requires Node.js 22.12 or later. Run the web app together with the API from the repo root, because sign-up and log-in need the API:
+Requires Node.js 22.12 or later. Sign-up, log-in and stay search need the API, so start **ntlo-api** first (see its README), then:
 
 ```sh
 npm ci
 npm run dev
 ```
 
+The dev server forwards `/auth`, `/graphql` and `/socket.io` to the API at http://localhost:4000. If the API runs elsewhere, start with `NTLO_API_URL` set to its address.
+
 Open http://localhost:5173. Run `npm run build` to type-check and build the static site, and `npm run preview` to serve that build.
 
 ## Try the main flows
 
-Sample accounts use the development password `ntlo-demo-2026` (see the root README).
+Sample accounts use the development password `ntlo-demo-2026` (see the ntlo-api README).
 
 1. As a **guest**, type a town such as Pretoria or Sandton, pick it from the suggestions, and choose future dates. The requirements page previews which verified properties match before you sign up. Keep Comfort and the default 10 km range, then select **Request a stay**.
 2. Log in as `olive@example.test` and open the incoming request in the Property workspace. Decline to see the request move to the next provider, or accept to hold space. An unanswered offer expires after five minutes.
@@ -28,8 +30,8 @@ Sample accounts use the development password `ntlo-demo-2026` (see the root READ
 
 - `src/style.css` is organised into numbered sections, built on the tokens in section 1 (colour, type, spacing, radius and control heights). Use the tokens instead of new raw values.
 - `src/Auth.tsx` and `src/account.ts` are the sign-up and log-in screens and the account client.
-- The dispatch rules come from `@ntlo/shared`, so the web app and the API run the same logic.
-- Format code with `npm run format` from the repo root.
+- `src/shared` holds the password rules, dispatch (matching) rules, searchable places and shared types. ntlo-api has an identical copy, so **make any change in both repos**.
+- Format code with `npm run format`.
 
 ## Configuration
 

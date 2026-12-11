@@ -1,2 +1,2 @@
-// The dispatch rules live in @ntlo/shared so the API and the web app run the same logic.
-export * from '@ntlo/shared'
+// The dispatch rules live in src/shared, a copy kept in step with the API repo.
+export * from '../../shared'

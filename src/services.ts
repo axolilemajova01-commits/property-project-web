@@ -1,6 +1,6 @@
 import { parse, print } from 'graphql'
 import { io } from 'socket.io-client'
-import type { Stay } from '@ntlo/shared'
+import type { Stay } from './shared'
 
 const config = import.meta.env
 const stayFields =
