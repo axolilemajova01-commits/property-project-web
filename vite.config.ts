@@ -9,6 +9,7 @@ export default defineConfig({
     proxy: {
       '/graphql': api,
       '/auth': api,
+      '/bookings': api,
       '/socket.io': { target: api, ws: true },
     },
   },

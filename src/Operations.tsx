@@ -18,7 +18,8 @@ import {
   ChevronRight,
 } from 'lucide-react'
 import { categories, dateLabel, localDate, money, stays } from './data'
-import { nightsFor, priceFor, type DispatchAction, type StayRequest } from './features/dispatch/model'
+import { nightsFor, priceFor, type StayRequest } from './features/dispatch/model'
+import type { BookingAction } from './features/dispatch/bookings'
 import { RequestHistory } from './features/dispatch/RequestHistory'
 import { type Dispatch, type SetStateAction } from 'react'
 import { Badge, Empty, Logo, PageTitle, Theme, useStored } from './ui'
@@ -127,6 +128,8 @@ export function Operations({
   toggle,
   requestsInFlight,
   dispatch,
+  bookingsLoaded,
+  bookingsError,
   propertyList,
   propertyNames,
   setProperties,
@@ -145,7 +148,9 @@ export function Operations({
   dark: boolean
   toggle: () => void
   requestsInFlight: StayRequest[]
-  dispatch: (action: DispatchAction) => void
+  dispatch: (action: BookingAction) => Promise<StayRequest>
+  bookingsLoaded: boolean
+  bookingsError?: string
   propertyList: RecordItem[]
   /** Every property name on the platform, so a new registration can't reuse one. */
   propertyNames: string[]
@@ -166,6 +171,20 @@ export function Operations({
   const [selected, setSelected] = useState<RecordItem>()
   const [edit, setEdit] = useState<Room>()
   const [reason, setReason] = useState('')
+  const [responding, setResponding] = useState(false)
+  const [responseError, setResponseError] = useState('')
+  async function respond(type: 'accept' | 'decline', request: StayRequest) {
+    if (responding || !request.provider) return
+    setResponding(true)
+    setResponseError('')
+    try {
+      await dispatch({ type, ref: request.ref, provider: request.provider.name })
+    } catch (error) {
+      setResponseError(error instanceof Error ? error.message : 'Could not respond to the request.')
+    } finally {
+      setResponding(false)
+    }
+  }
   const [feedback, setFeedback] = useState('')
   const [month, setMonth] = useState(() => localDate().slice(0, 7))
   const [picked, setProperty] = useState('')
@@ -473,6 +492,11 @@ export function Operations({
       content = current ? (
         <div className="split request-panel">
           <section className="panel form-stack">
+            {responseError && (
+              <p role="alert" className="error">
+                {responseError}
+              </p>
+            )}
             <Badge>{current.status}</Badge>
             <h2>{current.provider?.name ?? current.destination}</h2>
             <p>
@@ -497,17 +521,15 @@ export function Operations({
                 <div className="actions">
                   <button
                     className="primary"
-                    onClick={() =>
-                      dispatch({ type: 'accept', ref: current.ref, provider: current.provider!.name })
-                    }
+                    disabled={responding}
+                    onClick={() => void respond('accept', current)}
                   >
                     Accept request
                   </button>
                   <button
                     className="outline"
-                    onClick={() =>
-                      dispatch({ type: 'decline', ref: current.ref, provider: current.provider!.name })
-                    }
+                    disabled={responding}
+                    onClick={() => void respond('decline', current)}
                   >
                     Decline request
                   </button>
@@ -1011,7 +1033,20 @@ export function Operations({
               {feedback}
             </p>
           )}
-          {content}
+          {['overview', 'requests', 'request', 'matching', 'bookings', 'earnings', 'analytics'].includes(
+            page,
+          ) ? (
+            <>
+              {bookingsError && (
+                <p className="error" role="status">
+                  {bookingsError}
+                </p>
+              )}
+              {bookingsLoaded ? content : <p role="status">Loading bookings…</p>}
+            </>
+          ) : (
+            content
+          )}
           {selected && (
             <section className="panel form-stack detail-panel" aria-label="Record details">
               <div className="section-head">

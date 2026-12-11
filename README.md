@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-The dev server forwards `/auth`, `/graphql` and `/socket.io` to the API at http://localhost:4000. If the API runs elsewhere, start with `NTLO_API_URL` set to its address.
+The dev server forwards `/auth`, `/bookings`, `/graphql` and `/socket.io` to the API at http://localhost:4000. If the API runs elsewhere, start with `NTLO_API_URL` set to its address.
 
 Open http://localhost:5173. Run `npm run build` to type-check and build the static site, and `npm run preview` to serve that build.
 
@@ -24,7 +24,7 @@ Sample accounts use the development password `ntlo-demo-2026` (see the ntlo-api 
 3. Back as the guest, review the accepted property and total, then confirm the booking. If the first offer was accepted, you can also request a same-price alternate before confirming.
 4. Log in as `admin@example.test` and open **Matching Monitor** to see the full request history. Confirmed requests appear in **Bookings**.
 
-**Still running in the browser:** stay requests, matching, rooms and calendar blocks are kept in the browser's local storage until the dispatch phase moves them to the API. Each request belongs to the guest who made it, and a provider sees only requests, rooms and figures for the properties they own (from the API, plus any they register). Payments, payouts, disputes and user management aren't live yet, and those admin pages say so. No payment is taken.
+The booking flow requires the `/bookings` routes in ntlo-api. The web app refreshes booking state every three seconds. Use separate browser profiles or devices for the guest and provider so their sessions stay independent. Property registration, room editing and calendar blocks still use browser storage. No payment is taken.
 
 ## Code layout
 
@@ -37,6 +37,7 @@ Sample accounts use the development password `ntlo-demo-2026` (see the ntlo-api 
 
 Copy `.env.example` to `.env.local` to change these:
 
+- `VITE_API_URL` sets the base URL for authentication and bookings. Leave it blank when both routes are available on the web origin.
 - `VITE_GRAPHQL_URL` points the app at another API. It defaults to `/graphql`, which Vite proxies to the local API.
 - `VITE_SOCKET_URL` connects the guest client to the API's Socket.IO server. It accepts a string payload on the `notification` event.
 - `VITE_ENABLE_PREVIEWS=true` shows the "Preview as" role switcher for demos. It opens the Property and Admin workspaces without logging in, so never enable it in production.

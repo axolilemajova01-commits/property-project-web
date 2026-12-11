@@ -6,13 +6,7 @@ import { Splash } from './Brand'
 import { AuthScreen } from './Auth'
 import { useAccount, type Account } from './account'
 import { Guest } from './Guest'
-import {
-  applyDispatch,
-  expireOffers,
-  type DispatchAction,
-  type Inventory,
-  type StayRequest,
-} from './features/dispatch/model'
+import { useBookings } from './features/dispatch/bookings'
 import { Operations, baseRooms, properties } from './Operations'
 import { useStored } from './ui'
 import './style.css'
@@ -79,16 +73,18 @@ function App() {
   const returnTo = useRef(auth ? 'guest/home' : hash.slice(1) || 'guest/home')
   const [dark, setDark] = useStored('ntlo-dark', true)
   const [showSplash, setShowSplash] = useState(shouldShowSplash)
-  const [requests, setRequests] = useStored<StayRequest[]>('ntlo-dispatch', [])
   const [propertyList, setProperties] = useStored('ntlo-properties', properties)
   const [rooms, setRooms] = useStored('ntlo-rooms', baseRooms)
   const [blocks, setBlocks] = useStored<Record<string, boolean>>('ntlo-blocks', {})
-  // Requests saved before they were tied to an account can't be shown to anyone, so drop them.
-  useEffect(() => {
-    setRequests(items => (items.every(item => item.guestId) ? items : items.filter(item => item.guestId)))
-  }, [setRequests])
-  // Each account sees only its own records. A provider owns the properties the API lists for
-  // them plus any they've registered here; admins (and preview mode) see everything.
+  const bookingView =
+    account?.role === 'guest' && role === 'guest'
+      ? 'guest'
+      : account?.role === 'provider' && role === 'property'
+        ? 'property'
+        : account?.role === 'admin' && role === 'admin'
+          ? 'admin'
+          : undefined
+  const { requests, dispatch, loaded, error } = useBookings(account?.id, bookingView)
   const owned = useMemo(() => {
     if (role !== 'property' || account?.role !== 'provider') return null
     return new Set([
@@ -96,15 +92,6 @@ function App() {
       ...propertyList.filter(item => item.owner === account.id).map(item => item.name),
     ])
   }, [role, account, propertyList])
-  const myRequests = useMemo(
-    () =>
-      role === 'guest'
-        ? requests.filter(item => item.guestId === account?.id)
-        : owned
-          ? requests.filter(item => item.provider && owned.has(item.provider.name))
-          : requests,
-    [role, requests, account, owned],
-  )
   const myProperties = useMemo(
     () => (owned ? propertyList.filter(item => owned.has(item.name)) : propertyList),
     [owned, propertyList],
@@ -113,35 +100,6 @@ function App() {
     () => (owned ? rooms.filter(room => owned.has(room.property)) : rooms),
     [owned, rooms],
   )
-  const inventory = useMemo<Inventory>(() => {
-    const blockedDates: Inventory['blockedDates'] = {}
-    const propertyByRoom = new Map(rooms.map(room => [room.id, room.property]))
-    for (const [key, blocked] of Object.entries(blocks)) {
-      const [room, date] = key.split(':')
-      const property = propertyByRoom.get(room)
-      if (blocked && property && date) (blockedDates[property] ??= []).push(date)
-    }
-    return {
-      verified: propertyList.filter(item => item.status === 'Verified').map(item => item.name),
-      blockedDates,
-    }
-  }, [propertyList, rooms, blocks])
-  const dispatch = useCallback(
-    (action: DispatchAction) => {
-      const at = Date.now()
-      setRequests(items => applyDispatch(items, action, at, inventory))
-    },
-    [inventory, setRequests],
-  )
-  useEffect(() => {
-    const deadlines = requests.flatMap(item => (item.deadline === undefined ? [] : [item.deadline]))
-    if (!deadlines.length) return
-    const timer = window.setTimeout(
-      () => setRequests(items => expireOffers(items, Date.now(), inventory)),
-      Math.max(0, Math.min(...deadlines) - Date.now()),
-    )
-    return () => window.clearTimeout(timer)
-  }, [requests, inventory, setRequests])
   const dismissSplash = useCallback(() => {
     try {
       sessionStorage.setItem('ntlo-intro-seen', 'yes')
@@ -249,7 +207,9 @@ function App() {
           key={account?.id ?? 'signed-out'}
           account={account}
           onLogOut={signOut}
-          requests={myRequests}
+          requests={requests}
+          bookingsLoaded={loaded}
+          bookingsError={error}
           dispatch={dispatch}
           reference={reference}
           page={page}
@@ -261,7 +221,9 @@ function App() {
         <Operations
           account={account}
           onLogOut={signOut}
-          requestsInFlight={myRequests}
+          requestsInFlight={requests}
+          bookingsLoaded={loaded}
+          bookingsError={error}
           dispatch={dispatch}
           reference={reference}
           propertyList={myProperties}
@@ -271,7 +233,7 @@ function App() {
           setRooms={setRooms}
           blocks={blocks}
           setBlocks={setBlocks}
-          key={role}
+          key={role + ':' + (account?.id ?? 'preview')}
           role={role}
           page={page}
           go={go}

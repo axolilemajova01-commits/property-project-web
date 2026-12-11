@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   ArrowRight,
   Bell,
@@ -25,10 +25,10 @@ import {
   places,
   priceFor,
   suitableStays,
-  type DispatchAction,
   type StayRequest,
 } from './features/dispatch/model'
 import { PlaceField } from './PlaceField'
+import type { BookingAction } from './features/dispatch/bookings'
 import { RequestHistory } from './features/dispatch/RequestHistory'
 import type { Account } from './account'
 import { Badge, Empty, Logo, PageTitle, Theme, useDraft, useStored } from './ui'
@@ -69,6 +69,8 @@ export function Guest({
   toggle,
   requests,
   dispatch,
+  bookingsLoaded,
+  bookingsError,
 }: {
   account: Account | null
   onLogOut: () => void
@@ -78,7 +80,9 @@ export function Guest({
   dark: boolean
   toggle: () => void
   requests: StayRequest[]
-  dispatch: (action: DispatchAction) => void
+  dispatch: (action: BookingAction) => Promise<StayRequest>
+  bookingsLoaded: boolean
+  bookingsError?: string
 }) {
   const [destination, setDestination] = useDraft('ntlo-search-destination', '')
   const [start, setStart] = useDraft('ntlo-search-start', '')
@@ -140,84 +144,76 @@ export function Guest({
       socket.disconnect()
     }
   }, [])
+  const submission = useRef<{ criteria: string; key: string } | undefined>(undefined)
+  const [bookingPending, setBookingPending] = useState(false)
+  const [bookingError, setBookingError] = useState('')
   useEffect(() => {
     if (page !== 'matching') return
-    const controller = new AbortController()
-    async function find() {
-      try {
-        // Fresh from the API: verified properties within the guest's distance of the chosen place.
-        const available = await staysNear(
-          place!.latitude,
-          place!.longitude,
-          Number(distance),
-          controller.signal,
-        )
-        if (controller.signal.aborted) return
-        const ref = 'NT-' + crypto.randomUUID().slice(0, 8).toUpperCase()
-        dispatch({
-          type: 'submit',
-          ref,
-          guestId: account?.id ?? '',
-          details: {
-            destination: place!.name,
-            latitude: place!.latitude,
-            longitude: place!.longitude,
-            start,
-            end,
-            guests,
-            rooms,
-            category,
-            options,
-            distance: Number(distance),
-          },
-          stays: available,
-        })
-        go('request/' + ref)
-      } catch {
-        if (!controller.signal.aborted) {
-          setFeedback('We couldn’t load stays. Please try again.')
-          go('requirements')
-        }
-      }
-    }
-    if (searchProblem) {
-      setFeedback(searchProblem)
+    if (searchProblem || !place) {
+      setFeedback(searchProblem || 'Choose a destination from the suggestions.')
       go('requirements')
       return
     }
-    const timer = window.setTimeout(() => void find(), 350)
-    return () => {
-      window.clearTimeout(timer)
-      controller.abort()
+    const details = {
+      destination: place.name,
+      latitude: place.latitude,
+      longitude: place.longitude,
+      start,
+      end,
+      guests,
+      rooms,
+      category,
+      options,
+      distance: Number(distance),
     }
-  }, [
-    page,
-    searchProblem,
-    place,
-    start,
-    end,
-    guests,
-    rooms,
-    options,
-    category,
-    distance,
-    go,
-    dispatch,
-    account,
-  ])
+    const criteria = JSON.stringify(details)
+    if (submission.current?.criteria !== criteria) {
+      submission.current = { criteria, key: crypto.randomUUID() }
+    }
+    const { key } = submission.current
+    let active = true
+    void dispatch({ type: 'submit', key, details }).then(
+      request => {
+        if (!active) return
+        submission.current = undefined
+        go('request/' + request.ref)
+      },
+      error => {
+        if (!active) return
+        setFeedback(error instanceof Error ? error.message : 'Could not send your request. Please try again.')
+        go('requirements')
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [page, searchProblem, place, start, end, guests, rooms, options, category, distance, go, dispatch])
+
+  async function runBookingAction(action: BookingAction) {
+    setBookingPending(true)
+    setBookingError('')
+    try {
+      return await dispatch(action)
+    } catch (error) {
+      setBookingError(error instanceof Error ? error.message : 'Could not update your booking.')
+    } finally {
+      setBookingPending(false)
+    }
+  }
+
   function search(event: FormEvent) {
     event.preventDefault()
     // The requirements page shows the problem, if any, above its button.
     setFeedback(searchProblem)
     go('requirements')
   }
-  function confirm(event: FormEvent<HTMLFormElement>) {
+  async function confirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (active?.status !== 'Accepted') return
+    if (bookingPending || active?.status !== 'Accepted') return
     const name = String(new FormData(event.currentTarget).get('guest')).trim()
     if (!name) return
-    dispatch({ type: 'confirm', ref: active.ref, name })
-    go('confirmation/' + active.ref)
+    const confirmed = await runBookingAction({ type: 'confirm', ref: active.ref, name })
+    if (confirmed?.status === 'Confirmed') go('confirmation/' + confirmed.ref)
   }
 
   function fields() {
@@ -510,9 +506,6 @@ export function Guest({
             <h1>Finding eligible properties</h1>
             <p role="status">Checking your dates and stay requirements.</p>
             {staySummary}
-            <button className="outline" onClick={() => go('requirements')}>
-              Back to requirements
-            </button>
           </div>
         </div>
       )
@@ -555,7 +548,8 @@ export function Guest({
             ? 'Request cancelled'
             : 'No property accepted your request'
       function update(type: 'cancel' | 'swap') {
-        if (active && match) dispatch({ type, ref: active.ref, provider: match.name })
+        if (!bookingPending && active && match)
+          void runBookingAction({ type, ref: active.ref, provider: match.name })
       }
       content = (
         <div className="wrap inner request-panel">
@@ -609,7 +603,7 @@ export function Guest({
                     </p>
                   )}
                   {active.status === 'Awaiting provider' ? (
-                    <button className="outline" onClick={() => update('cancel')}>
+                    <button className="outline" disabled={bookingPending} onClick={() => update('cancel')}>
                       Cancel request
                     </button>
                   ) : (
@@ -644,7 +638,9 @@ export function Guest({
                         <input required name="guest" defaultValue={account?.name} />
                       </label>
                       <p>No payment is taken yet.</p>
-                      <button className="primary">Confirm booking</button>
+                      <button className="primary" disabled={bookingPending}>
+                        {bookingPending ? 'Confirming…' : 'Confirm booking'}
+                      </button>
                     </form>
                   ) : (
                     <>
@@ -655,11 +651,15 @@ export function Guest({
                         active.candidates.some(
                           stay => stay.rate === accepted.rate && !active.tried.includes(stay.name),
                         ) && (
-                          <button className="outline" onClick={() => update('swap')}>
+                          <button
+                            className="outline"
+                            disabled={bookingPending}
+                            onClick={() => update('swap')}
+                          >
                             Request same-price swap
                           </button>
                         )}
-                      <button className="outline" onClick={() => update('cancel')}>
+                      <button className="outline" disabled={bookingPending} onClick={() => update('cancel')}>
                         Cancel request
                       </button>
                     </>
@@ -1086,7 +1086,31 @@ export function Guest({
           </div>
         </div>
       </header>
-      <main>{content}</main>
+      <main>
+        {['request', 'review', 'confirmation', 'trip', 'trips', 'notifications'].includes(page) ? (
+          <>
+            {bookingsError && (
+              <p className="wrap error" role="status">
+                {bookingsError}
+              </p>
+            )}
+            {bookingError && ['request', 'review'].includes(page) && (
+              <p className="wrap error" role="alert">
+                {bookingError}
+              </p>
+            )}
+            {bookingsLoaded ? (
+              content
+            ) : (
+              <p className="wrap inner" role="status">
+                Loading bookings…
+              </p>
+            )}
+          </>
+        ) : (
+          content
+        )}
+      </main>
       <footer className="wrap footer">
         <Logo go={() => go('home')} />
         <p>© {new Date().getFullYear()} Ntlo · Verified accommodation across South Africa</p>
