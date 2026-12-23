@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import {
   Bell,
   Building2,
@@ -15,7 +15,14 @@ import {
   BedDouble,
 } from 'lucide-react'
 import { amenities, categories, dateLabel, localDate, money, numbersLabel } from './data'
-import { photoLimits, propertyTypes, type ManagedProperty, type PropertyRoom } from './shared'
+import {
+  photoLimits,
+  propertyTypes,
+  type ManagedProperty,
+  type PropertyRoom,
+  type WorkspaceNotification,
+} from './shared'
+import { useNotifications } from './features/notifications/notifications'
 import { useProperties, type Decision } from './features/properties/properties'
 import { PhotoManager } from './Photos'
 import { PlaceField } from './PlaceField'
@@ -134,6 +141,30 @@ export function Operations({
     decide,
   } = useProperties(account?.id, admin)
   const [settings, setSettings] = useStored('ntlo-' + role + '-settings', { notifications: true })
+  const {
+    notifications,
+    unread,
+    loaded: noticesLoaded,
+    failed,
+    arrived,
+    dismiss,
+    markRead,
+  } = useNotifications(account?.id)
+  // The count also shows in the browser tab, for when Ntlo is open behind something else.
+  useEffect(() => {
+    if (!unread) return
+    const plain = document.title
+    document.title = '(' + unread + ') ' + plain
+    return () => {
+      document.title = plain
+    }
+  }, [unread])
+  function openNotice(notice: WorkspaceNotification) {
+    dismiss()
+    if (!notice.read) void markRead(notice.id)
+    refresh()
+    navigate(notice.page)
+  }
   const displayName = account?.name ?? (admin ? 'Administration' : 'Property workspace')
   const [drawer, setDrawer] = useState(false)
   const [query, setQuery] = useState('')
@@ -202,11 +233,13 @@ export function Operations({
       ? 'Stay request'
       : page === 'photos'
         ? 'Photos'
-        : page === 'overview'
-          ? admin
-            ? 'Platform Overview'
-            : 'Property Dashboard'
-          : (pages.find(([id]) => id === page)?.[1] ?? 'Property registration')
+        : page === 'notifications'
+          ? 'Notifications'
+          : page === 'overview'
+            ? admin
+              ? 'Platform Overview'
+              : 'Property Dashboard'
+            : (pages.find(([id]) => id === page)?.[1] ?? 'Property registration')
   const rooms = properties.flatMap(item => item.rooms.map(room => ({ ...room, property: item.name })))
   const today = localDate()
   const offers = requestsInFlight.filter(item => item.status === 'Awaiting provider')
@@ -585,7 +618,16 @@ export function Operations({
           </aside>
         </div>
       ) : (
-        <Empty>Stay request unavailable.</Empty>
+        <Empty>
+          <p>
+            {admin
+              ? 'Stay request unavailable.'
+              : 'This request is no longer with your property. It may have moved on to another one.'}
+          </p>
+          <button className="outline" onClick={() => navigate(admin ? 'matching' : 'requests')}>
+            Back to {admin ? 'Matching Monitor' : 'Booking Requests'}
+          </button>
+        </Empty>
       )
       break
     case 'properties':
@@ -899,6 +941,45 @@ export function Operations({
         </>
       )
       break
+    case 'notifications':
+      content = notifications.length ? (
+        <section>
+          {unread > 0 && (
+            <div className="actions">
+              <button className="outline" onClick={() => void markRead()}>
+                Mark all as read
+              </button>
+            </div>
+          )}
+          {notifications.map(item => (
+            <button
+              key={item.id}
+              className={'panel notification' + (item.read ? ' read' : '')}
+              onClick={() => openNotice(item)}
+            >
+              <Bell size={18} />
+              <span>
+                <b>{item.message}</b>
+                <small>
+                  {new Date(item.at).toLocaleString('en-ZA', { dateStyle: 'medium', timeStyle: 'short' })}
+                </small>
+              </span>
+              {!item.read && <em>New</em>}
+            </button>
+          ))}
+        </section>
+      ) : (
+        <Empty>
+          {noticesLoaded
+            ? admin
+              ? 'No notifications yet. New properties and bookings show up here.'
+              : 'No notifications yet. New stay requests and booking updates show up here.'
+            : failed
+              ? 'Could not load notifications. Retrying automatically…'
+              : 'Loading notifications…'}
+        </Empty>
+      )
+      break
     case 'settings':
       content = (
         <form
@@ -922,8 +1003,8 @@ export function Operations({
             <p>Previewing without an account.</p>
           )}
           <label className="choice">
-            <input name="notifications" type="checkbox" defaultChecked={settings.notifications} /> Receive
-            notifications
+            <input name="notifications" type="checkbox" defaultChecked={settings.notifications} /> Show an
+            alert when something new arrives
           </label>
           <div className="actions">
             <button className="primary">Save settings</button>
@@ -950,9 +1031,15 @@ export function Operations({
       </Empty>
     )
   // Everything above comes from the API: hold back pages about properties until they have loaded.
-  const aboutProperties = !['requests', 'request', 'matching', 'bookings', 'earnings', 'settings'].includes(
-    page,
-  )
+  const aboutProperties = ![
+    'requests',
+    'request',
+    'matching',
+    'bookings',
+    'earnings',
+    'settings',
+    'notifications',
+  ].includes(page)
   if (!loaded && aboutProperties) content = <p role="status">Loading properties…</p>
   const canVerify =
     admin &&
@@ -996,18 +1083,16 @@ export function Operations({
           <span>{account ? 'Signed in as ' + account.name : 'Preview mode'}</span>
           <div className="actions">
             <button
-              className="icon-button"
-              aria-label="Notifications"
+              className="icon-button bell-button"
+              aria-label={'Notifications' + (unread ? ', ' + unread + ' new' : '')}
+              aria-current={page === 'notifications' ? 'page' : undefined}
               onClick={() => {
-                setSelected(undefined)
-                setFeedback(
-                  admin
-                    ? verification.length + ' properties awaiting review.'
-                    : pending + ' requests awaiting a response.',
-                )
+                dismiss()
+                navigate('notifications')
               }}
             >
               <Bell size={19} />
+              {unread > 0 && <b>{unread > 99 ? '99+' : unread}</b>}
             </button>
             {account && (
               <button className="outline" onClick={onLogOut}>
@@ -1016,6 +1101,21 @@ export function Operations({
             )}
           </div>
         </header>
+        <div role="status">
+          {arrived && settings.notifications && page !== 'notifications' && (
+            <div className="arrival">
+              <p>{arrived.message}</p>
+              <div className="actions">
+                <button className="outline" onClick={() => openNotice(arrived)}>
+                  View
+                </button>
+                <button className="plain" onClick={dismiss}>
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
         <div className="workspace-content">
           <PageTitle
             title={title}

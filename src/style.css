@@ -281,6 +281,36 @@ a.outline:active {
   background: var(--error);
 }
 
+.bell-button b {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  min-width: 18px;
+  padding: 0 4px;
+  background: var(--error);
+  color: var(--bg);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 18px;
+  text-align: center;
+}
+/* Something new, shown above whatever the person is doing. */
+.arrival {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-6);
+  padding: var(--space-3) var(--space-10);
+  border-bottom: 1px solid var(--text);
+  background: var(--well);
+}
+.arrival p {
+  flex: 1 1 260px;
+  margin: 0;
+  color: var(--text);
+}
+
 input,
 select,
 textarea {
@@ -1162,6 +1192,15 @@ legend {
 .notification:hover b {
   text-decoration: underline;
   text-underline-offset: 4px;
+}
+.notification.read b {
+  font-weight: 450;
+}
+.notification em {
+  color: var(--error);
+  font-size: var(--text-sm);
+  font-style: normal;
+  font-weight: 650;
 }
 .notification span {
   flex: 1;
@@ -2413,6 +2452,9 @@ td .status {
   }
   .sidebar.open {
     display: flex;
+  }
+  .arrival {
+    padding-inline: var(--space-4);
   }
   .workspace-content {
     gap: var(--space-8);

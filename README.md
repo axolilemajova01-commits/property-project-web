@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-The dev server forwards `/auth`, `/bookings`, `/properties`, `/media`, `/graphql` and `/socket.io` to the API at http://localhost:4000. If the API runs elsewhere, start with `NTLO_API_URL` set to its address.
+The dev server forwards `/auth`, `/bookings`, `/properties`, `/media`, `/notifications`, `/graphql` and `/socket.io` to the API at http://localhost:4000. If the API runs elsewhere, start with `NTLO_API_URL` set to its address.
 
 Open http://localhost:5173. Run `npm run build` to type-check and build the static site, and `npm run preview` to serve that build.
 
