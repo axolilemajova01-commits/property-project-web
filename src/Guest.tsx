@@ -42,7 +42,8 @@ import { Gallery } from './Photos'
 import { PlaceField, usePlaces } from './PlaceField'
 import type { BookingAction } from './features/dispatch/bookings'
 import { RequestHistory } from './features/dispatch/RequestHistory'
-import type { Account } from './account'
+import type { Account, AuthError } from './account'
+import { phoneLabel } from './shared'
 import { StatusText, Empty, Logo, PageTitle, Photo, useDraft, useStored } from './ui'
 
 const distanceOptions = [5, 10, 25, 50]
@@ -103,6 +104,7 @@ const bookedPhotos = (stay: Stay, room?: string) => [
 
 export function Guest({
   account,
+  onSavePhone,
   onLogOut,
   page,
   reference,
@@ -113,6 +115,7 @@ export function Guest({
   bookingsError,
 }: {
   account: Account | null
+  onSavePhone: (phone: string) => Promise<Account>
   onLogOut: () => void
   page: string
   reference?: string
@@ -134,10 +137,10 @@ export function Guest({
   const [feedback, setFeedback] = useState('')
   const [tripTab, setTripTab] = useState('Upcoming')
   const [lastRead, setLastRead] = useStored('ntlo-read', '')
-  // Name and email come from the account; the phone number is kept per account on this device.
-  const [profile, setProfile] = useStored('ntlo-profile-' + (account?.id ?? 'guest'), { phone: '' })
   const [notice, setNotice] = useState('')
-  const [profileSaved, setProfileSaved] = useState(false)
+  const [profileSaved, setProfileSaved] = useState('')
+  const [profileError, setProfileError] = useState('')
+  const [profileBusy, setProfileBusy] = useState(false)
   useEffect(() => {
     if (start && start < localDate()) {
       setStart('')
@@ -897,6 +900,12 @@ export function Guest({
                     <>
                       <h2>{money(trip.total)}</h2>
                       <p>No payment taken yet</p>
+                      {account && !account.phone && trip.end > today && (
+                        <p>
+                          <a href="#guest/profile">Add your phone number</a> so {trip.stay.name} can reach you
+                          if you’re running late.
+                        </p>
+                      )}
                     </>
                   )}
                   {bookingError && (
@@ -1061,28 +1070,47 @@ export function Guest({
           />
           <div className="split">
             <form
-              key={account?.id ?? 'local'}
+              key={account?.phone ?? 'none'}
               className="panel form-stack"
               onSubmit={e => {
                 e.preventDefault()
                 const values = new FormData(e.currentTarget)
-                setProfile({ phone: String(values.get('phone')).trim() })
-                setProfileSaved(true)
+                setProfileSaved('')
+                setProfileError('')
+                setProfileBusy(true)
+                onSavePhone(String(values.get('phone')))
+                  .then(
+                    user => setProfileSaved(user.phone ? 'Phone number saved.' : 'Phone number removed.'),
+                    error => setProfileError((error as AuthError).message),
+                  )
+                  .finally(() => setProfileBusy(false))
               }}
             >
               <h2>Contact details</h2>
-              <p>Shared with the property once your booking is confirmed.</p>
+              <p>
+                Only a property you have a confirmed booking with can see it, until you check out. Leave it
+                empty to remove it.
+              </p>
               <label>
                 Phone
                 <input
                   name="phone"
                   type="tel"
                   autoComplete="tel"
-                  defaultValue={profile.phone || account?.phone || ''}
+                  placeholder="082 123 4567"
+                  defaultValue={account?.phone ? phoneLabel(account.phone) : ''}
+                  aria-invalid={Boolean(profileError)}
                 />
               </label>
-              <button className="primary">Save profile</button>
-              {profileSaved && <p role="status">Profile saved on this device.</p>}
+              {profileError && (
+                <p role="alert" className="error">
+                  {profileError}
+                </p>
+              )}
+              <button className="primary" disabled={profileBusy}>
+                {profileBusy ? 'Saving…' : 'Save phone number'}
+              </button>
+              {profileSaved && <p role="status">{profileSaved}</p>}
             </form>
             <div className="form-stack">
               {account ? (

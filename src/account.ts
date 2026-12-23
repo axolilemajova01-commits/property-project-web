@@ -96,6 +96,13 @@ export function useAccount() {
     return user
   }, [])
 
+  /** Saves the phone number; an empty one removes it. */
+  const savePhone = useCallback(async (phone: string) => {
+    const { user } = await call('me', { method: 'PUT', body: JSON.stringify({ phone }) })
+    setAccount(user)
+    return user
+  }, [])
+
   const logOut = useCallback(async () => {
     const response = await fetch(base + '/auth/logout', {
       method: 'POST',
@@ -109,5 +116,5 @@ export function useAccount() {
     setAccount(null)
   }, [])
 
-  return { account, ready, offline, logIn, signUp, logOut }
+  return { account, ready, offline, logIn, signUp, savePhone, logOut }
 }

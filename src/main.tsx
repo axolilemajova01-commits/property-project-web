@@ -65,7 +65,7 @@ function shouldShowSplash() {
   }
 }
 function App() {
-  const { account, ready, offline, logIn, signUp, logOut } = useAccount()
+  const { account, ready, offline, logIn, signUp, savePhone, logOut } = useAccount()
   const [logOutError, setLogOutError] = useState('')
   const [hash, setHash] = useState(() => location.hash)
   const { auth, role, page, reference } = useMemo(() => readRoute(hash, account), [hash, account])
@@ -225,6 +225,7 @@ function App() {
           // Remount per account so nothing from the previous person stays on screen.
           key={account?.id ?? 'signed-out'}
           account={account}
+          onSavePhone={savePhone}
           onLogOut={signOut}
           requests={requests}
           bookingsLoaded={loaded}

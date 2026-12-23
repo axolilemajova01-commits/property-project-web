@@ -21,6 +21,7 @@ import {
   type ManagedProperty,
   type PropertyRoom,
   type WorkspaceNotification,
+  phoneLabel,
 } from './shared'
 import { useNotifications } from './features/notifications/notifications'
 import { useProperties, type Decision } from './features/properties/properties'
@@ -592,6 +593,11 @@ export function Operations({
             </p>
             {current.options.length > 0 && <p>{current.options.join(', ')}</p>}
             {current.guestName && <p>Guest: {current.guestName}</p>}
+            {current.guestPhone && (
+              <p>
+                Phone: <a href={'tel:' + current.guestPhone}>{phoneLabel(current.guestPhone)}</a>
+              </p>
+            )}
             {current.provider && <p>Guest total: {money(priceFor(current))}</p>}
             {current.deadline && (
               <p>
