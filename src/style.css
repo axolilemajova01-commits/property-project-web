@@ -1245,6 +1245,16 @@ legend {
 }
 
 /* The running summary of a stay: the one filled block on a guest page. */
+.cancel-booking {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--field-line);
+}
+.cancel-booking label {
+  width: 100%;
+}
 .panel.booking-summary {
   padding: var(--space-6);
   border: 0;

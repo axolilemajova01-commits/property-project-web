@@ -27,6 +27,7 @@ import {
   suitableStays,
   type StayRequest,
 } from './features/dispatch/model'
+import { CancelBooking } from './CancelBooking'
 import { Gallery } from './Photos'
 import { PlaceField, usePlaces } from './PlaceField'
 import type { BookingAction } from './features/dispatch/bookings'
@@ -80,6 +81,9 @@ function writeIntent(intent: Intent | null) {
 }
 /** Opens a guest page in place of the current one, so Back skips the page being left. */
 const replacePage = (page: string) => location.replace('#guest/' + page)
+
+/** A confirmed booking, or one that was cancelled after it was confirmed. */
+const isBooked = (request: StayRequest) => request.status === 'Confirmed' || Boolean(request.cancellation)
 
 /** The photos for a booking: the kind of room the guest is getting first, then the property. */
 const bookedPhotos = (stay: Stay, room?: string) => [
@@ -149,7 +153,7 @@ export function Guest({
   const match = active?.provider
   const trips = [
     ...requests.flatMap(item =>
-      item.status === 'Confirmed' && item.provider
+      isBooked(item) && item.provider
         ? [{ ...item, stay: item.provider, total: priceFor(item), name: item.guestName ?? 'Guest' }]
         : [],
     ),
@@ -675,10 +679,13 @@ export function Guest({
         )
         break
       }
-      if (active.status === 'Confirmed') {
+      if (isBooked(active)) {
         content = (
           <div className="wrap inner">
-            <PageTitle title="Stay confirmed" description={active.ref} />
+            <PageTitle
+              title={active.cancellation ? 'Booking cancelled' : 'Stay confirmed'}
+              description={active.ref}
+            />
             <button className="primary" onClick={() => go('trip/' + active.ref)}>
               View booking
             </button>
@@ -841,7 +848,9 @@ export function Guest({
           {trip ? (
             <>
               <PageTitle
-                title={page === 'confirmation' ? 'Your stay is confirmed' : trip.stay.name}
+                title={
+                  page === 'confirmation' && !trip.cancellation ? 'Your stay is confirmed' : trip.stay.name
+                }
                 description={trip.ref}
               />
               <div className="split">
@@ -861,9 +870,48 @@ export function Guest({
                   </div>
                 </article>
                 <aside className="panel form-stack booking-summary">
-                  <StatusText status="Confirmed" />
-                  <h2>{money(trip.total)}</h2>
-                  <p>No payment taken yet</p>
+                  <StatusText status={trip.status} />
+                  {trip.cancellation ? (
+                    <>
+                      <h2>
+                        {trip.cancellation.by === 'guest'
+                          ? 'You cancelled this booking'
+                          : trip.stay.name + ' cancelled this booking'}
+                      </h2>
+                      {trip.cancellation.reason && <p>Their reason: {trip.cancellation.reason}</p>}
+                      <p>No payment was taken, so there’s nothing to refund.</p>
+                      {trip.start > today && (
+                        <button
+                          className="primary"
+                          onClick={() => {
+                            // The same search again, ready to send.
+                            setDestination(trip.destination)
+                            setStart(trip.start)
+                            setEnd(trip.end)
+                            setGuests(trip.guests)
+                            setRooms(trip.rooms)
+                            setCategory(trip.category)
+                            setOptions(trip.options)
+                            setDistance(String(trip.distance))
+                            setFeedback('')
+                            go('requirements')
+                          }}
+                        >
+                          Find another stay
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <h2>{money(trip.total)}</h2>
+                      <p>No payment taken yet</p>
+                    </>
+                  )}
+                  {bookingError && (
+                    <p role="alert" className="error">
+                      {bookingError}
+                    </p>
+                  )}
                   {active && <RequestHistory request={active} />}
                   {page === 'confirmation' && (
                     <button className="primary" onClick={() => go('trip/' + trip.ref)}>
@@ -877,6 +925,17 @@ export function Guest({
                     <button className="outline" onClick={() => go('help')}>
                       Get support
                     </button>
+                  )}
+                  {page === 'trip' && trip.status === 'Confirmed' && (
+                    <CancelBooking
+                      key={trip.ref}
+                      request={trip}
+                      by="guest"
+                      busy={bookingPending}
+                      onCancel={() =>
+                        void runBookingAction({ type: 'cancel', ref: trip.ref, provider: trip.stay.name })
+                      }
+                    />
                   )}
                 </aside>
               </div>
@@ -894,16 +953,24 @@ export function Guest({
       break
     case 'trips': {
       const list = trips.filter(
-        item => tripTab === (item.start > today ? 'Upcoming' : item.end > today ? 'Current' : 'Completed'),
+        item =>
+          tripTab ===
+          (item.cancellation
+            ? 'Cancelled'
+            : item.start > today
+              ? 'Upcoming'
+              : item.end > today
+                ? 'Current'
+                : 'Completed'),
       )
       content = (
         <div className="wrap inner">
           <PageTitle title="My Trips" description="Your stay requests and bookings." />
-          {requests.some(item => item.status !== 'Confirmed') && (
+          {requests.some(item => !isBooked(item)) && (
             <section className="request-panel">
               <h2>Stay requests</h2>
               {requests
-                .filter(item => item.status !== 'Confirmed')
+                .filter(item => !isBooked(item))
                 .map(item => (
                   <article className="panel trip-row" key={item.ref}>
                     <StatusText status={item.status} />
@@ -933,7 +1000,7 @@ export function Guest({
               <article className="panel trip-row" key={item.ref}>
                 <Photo src={item.stay.image} alt="" />
                 <div>
-                  <StatusText status="Confirmed" />
+                  <StatusText status={item.status} />
                   <h3>{item.stay.name}</h3>
                   <p>
                     {item.stay.city}, {dateLabel(item.start)} to {dateLabel(item.end)}
@@ -967,7 +1034,7 @@ export function Guest({
             <button
               className="panel notification"
               key={item.ref}
-              onClick={() => go((item.status === 'Confirmed' ? 'trip/' : 'request/') + item.ref)}
+              onClick={() => go((isBooked(item) ? 'trip/' : 'request/') + item.ref)}
             >
               <Bell size={18} />
               <span>

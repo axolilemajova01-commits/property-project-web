@@ -24,6 +24,7 @@ import {
 } from './shared'
 import { useNotifications } from './features/notifications/notifications'
 import { useProperties, type Decision } from './features/properties/properties'
+import { CancelBooking } from './CancelBooking'
 import { PhotoManager } from './Photos'
 import { PlaceField } from './PlaceField'
 import { AssignedRooms, isFree, RoomCalendar, RoomNumbersField, RoomsTonight } from './Rooms'
@@ -174,12 +175,13 @@ export function Operations({
   const [reason, setReason] = useState('')
   const [responding, setResponding] = useState(false)
   const [responseError, setResponseError] = useState('')
-  async function respond(type: 'accept' | 'decline', request: StayRequest) {
+  async function respond(type: 'accept' | 'decline' | 'cancel', request: StayRequest, reason?: string) {
     if (responding || !request.provider) return
     setResponding(true)
     setResponseError('')
     try {
-      await dispatch({ type, ref: request.ref, provider: request.provider.name })
+      const about = { ref: request.ref, provider: request.provider.name }
+      await dispatch(type === 'cancel' ? { type, ...about, reason } : { type, ...about })
       refresh()
     } catch (error) {
       setResponseError(error instanceof Error ? error.message : 'Could not respond to the request.')
@@ -608,6 +610,15 @@ export function Operations({
                   </button>
                 </div>
               </>
+            )}
+            {!admin && current.status === 'Confirmed' && (
+              <CancelBooking
+                key={current.ref}
+                request={current}
+                by="property"
+                busy={responding}
+                onCancel={reason => void respond('cancel', current, reason)}
+              />
             )}
             <button className="plain" onClick={() => navigate(admin ? 'matching' : 'requests')}>
               Back to {admin ? 'Matching Monitor' : 'Booking Requests'}

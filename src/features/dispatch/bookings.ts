@@ -4,7 +4,9 @@ import type { StayDetails, StayRequest } from '../../shared'
 export type BookingView = 'guest' | 'property' | 'admin'
 export type BookingAction =
   | { type: 'submit'; key: string; details: StayDetails }
-  | { type: 'accept' | 'decline' | 'swap' | 'cancel'; ref: string; provider: string }
+  | { type: 'accept' | 'decline' | 'swap'; ref: string; provider: string }
+  /** A property cancelling a confirmed booking gives a reason. */
+  | { type: 'cancel'; ref: string; provider: string; reason?: string }
   | { type: 'confirm'; ref: string; name: string }
 
 const base = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
