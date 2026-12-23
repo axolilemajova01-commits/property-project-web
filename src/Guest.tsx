@@ -1372,6 +1372,19 @@ export function Guest({
         </div>
         <div className="wrap footer-bottom">
           <p>© {new Date().getFullYear()} NTLO. All rights reserved.</p>
+          <p>
+            Designed &amp; developed by Axolile Majova{' '}
+            <a href="https://github.com/axolilemajova01-commits" target="_blank" rel="noopener noreferrer">
+              GitHub
+            </a>{' '}
+            <a
+              href="https://www.linkedin.com/in/axolile-majova-82b284251"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              LinkedIn
+            </a>
+          </p>
           <span>South Africa</span>
         </div>
       </footer>

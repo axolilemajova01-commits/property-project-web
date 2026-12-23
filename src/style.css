@@ -571,6 +571,14 @@ legend {
 .footer-bottom p {
   margin: 0;
 }
+.footer-bottom a {
+  margin-right: var(--space-2);
+  color: inherit;
+  text-underline-offset: 3px;
+}
+.footer-bottom a:hover {
+  color: var(--text);
+}
 .mobile-nav {
   display: none;
 }
