@@ -5,6 +5,7 @@ import { Splash } from './Brand'
 import { AuthScreen } from './Auth'
 import { useAccount, type Account } from './account'
 import { Guest } from './Guest'
+import { Logo } from './ui'
 import { useBookings } from './features/dispatch/bookings'
 import { Operations } from './Operations'
 import './style.css'
@@ -64,7 +65,8 @@ function shouldShowSplash() {
   }
 }
 function App() {
-  const { account, ready, logIn, signUp, logOut } = useAccount()
+  const { account, ready, offline, logIn, signUp, logOut } = useAccount()
+  const [logOutError, setLogOutError] = useState('')
   const [hash, setHash] = useState(() => location.hash)
   const { auth, role, page, reference } = useMemo(() => readRoute(hash, account), [hash, account])
   // Where to return after logging in or leaving the auth screens.
@@ -104,7 +106,13 @@ function App() {
     return () => window.removeEventListener('hashchange', update)
   }, [])
   const signOut = useCallback(async () => {
-    await logOut()
+    setLogOutError('')
+    try {
+      await logOut()
+    } catch (error) {
+      setLogOutError((error as Error).message)
+      return
+    }
     // Don't leave this person's search filled in for whoever uses the browser next.
     try {
       for (const key of Object.keys(sessionStorage))
@@ -123,20 +131,38 @@ function App() {
   // Signed-out visitors who open an account page are sent to log in, then brought back.
   const locked = !auth && role === 'guest' && !account && accountPages.has(page)
   useEffect(() => {
+    // Already on the way to another page, such as home after logging out.
+    if (location.hash !== hash) return
     // Sending a request is usually someone's first step, so offer sign-up; the screen links to log in.
-    if (ready && locked) location.replace(page === 'matching' ? '#signup' : '#login')
-  }, [ready, locked, page])
+    if (ready && !offline && locked) location.replace(page === 'matching' ? '#signup' : '#login')
+  }, [ready, offline, locked, page, hash])
   // The guest pages are for guest accounts. Providers and admins always land in their own workspace.
   const elsewhere = !auth && !preview && role === 'guest' && account && account.role !== 'guest'
   // A workspace address this visitor can't open: log in first, or for a guest, go to the guest home.
   const section = hash.slice(1).split('/')[0]
   const closed = ready && !auth && (section === 'property' || section === 'admin') && section !== role
   useEffect(() => {
+    if (location.hash !== hash) return
     if (elsewhere) location.replace('#' + homeFor(account))
-    else if (closed) location.replace(account ? '#guest/home' : '#login')
-  }, [elsewhere, closed, account])
+    else if (auth && account) {
+      // Just logged in, or already was: go back to where they were, or to their own workspace.
+      const back = returnTo.current
+      location.replace('#' + (account.role === 'guest' && back.startsWith('guest') ? back : homeFor(account)))
+    } else if (closed && !offline) location.replace(account ? '#guest/home' : '#login')
+  }, [elsewhere, auth, closed, offline, account, hash])
   if (showSplash) return <Splash onContinue={dismissSplash} />
-  if (locked || elsewhere || closed) return null
+  if (offline && (locked || closed))
+    return (
+      <main className="unreachable">
+        <Logo go={() => (location.hash = 'guest/home')} />
+        <h1>We can’t reach Ntlo right now</h1>
+        <p role="status">Your trips and bookings are safe. This page opens by itself once we’re back.</p>
+        <button className="outline" onClick={() => location.reload()}>
+          Try again
+        </button>
+      </main>
+    )
+  if (locked || elsewhere || closed || (auth && (account || !ready))) return null
   if (auth)
     return (
       <AuthScreen
@@ -151,14 +177,23 @@ function App() {
           // Going back to a page that needs an account would just return here.
           location.hash = needsAccount(returnTo.current) ? 'guest/home' : returnTo.current
         }}
-        onDone={user => {
-          const back = returnTo.current
-          location.hash = user.role === 'guest' && back.startsWith('guest') ? back : homeFor(user)
-        }}
       />
     )
   return (
     <>
+      {logOutError && (
+        <div className="arrival" role="alert">
+          <p>{logOutError}</p>
+          <div className="actions">
+            <button className="outline" onClick={() => void signOut()}>
+              Try again
+            </button>
+            <button className="plain" onClick={() => setLogOutError('')}>
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
       {preview && (
         <div className="preview-strip">
           <span>Preview mode</span>

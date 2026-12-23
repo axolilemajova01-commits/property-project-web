@@ -16,7 +16,17 @@ import {
   UserRound,
   Users,
 } from 'lucide-react'
-import { addDays, amenities, categories, dateLabel, localDate, money, numbersLabel, type Stay } from './data'
+import {
+  addDays,
+  amenities,
+  categories,
+  dateLabel,
+  deadlineLabel,
+  localDate,
+  money,
+  numbersLabel,
+  type Stay,
+} from './data'
 import { connectRealtime, loadStays } from './services'
 import {
   distanceKm,
@@ -748,15 +758,7 @@ export function Guest({
                           ? 'You didn’t confirm in time, so the property’s rooms were released. Send a new request to stay there.'
                           : 'Try different dates or requirements to find more eligible properties.'}
                   </p>
-                  {active.deadline && (
-                    <p>
-                      Response due{' '}
-                      {new Date(active.deadline).toLocaleTimeString('en-ZA', {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </p>
-                  )}
+                  {active.deadline && <p>Response due {deadlineLabel(active.deadline)}</p>}
                   {active.status === 'Awaiting provider' ? (
                     <button className="outline" disabled={bookingPending} onClick={() => update('cancel')}>
                       Cancel request
@@ -788,17 +790,7 @@ export function Guest({
                   </p>
                   <p>Additional fees: {money(0)}</p>
                   {active.deadline && (
-                    <p>
-                      Confirm by{' '}
-                      {new Date(active.deadline).toLocaleString('en-ZA', {
-                        weekday: 'short',
-                        day: 'numeric',
-                        month: 'short',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                      . After that the rooms are released.
-                    </p>
+                    <p>Confirm by {deadlineLabel(active.deadline)}. After that the rooms are released.</p>
                   )}
                   {review ? (
                     <form className="form-stack" onSubmit={confirm}>
@@ -963,31 +955,37 @@ export function Guest({
                 ? 'Current'
                 : 'Completed'),
       )
+      // The next stay first; for stays that are over, the latest first.
+      const soonest = tripTab === 'Upcoming' || tripTab === 'Current'
+      list.sort((a, b) => a.start.localeCompare(b.start) * (soonest ? 1 : -1))
+      const unbooked = requests.filter(item => !isBooked(item))
+      const isOpen = (item: StayRequest) => item.status === 'Awaiting provider' || item.status === 'Accepted'
+      const openRequests = unbooked.filter(isOpen)
+      const requestList = (heading: string, items: StayRequest[]) =>
+        items.length > 0 && (
+          <section className="request-panel">
+            <h2>{heading}</h2>
+            {items.map(item => (
+              <article className="panel trip-row" key={item.ref}>
+                <StatusText status={item.status} />
+                <div>
+                  <h3>{item.destination}</h3>
+                  <p>
+                    {dateLabel(item.start)} to {dateLabel(item.end)}
+                  </p>
+                  <small>{item.ref}</small>
+                </div>
+                <button className="outline" onClick={() => go('request/' + item.ref)}>
+                  {isOpen(item) ? 'Track request' : 'View request'}
+                </button>
+              </article>
+            ))}
+          </section>
+        )
       content = (
         <div className="wrap inner">
           <PageTitle title="My Trips" description="Your stay requests and bookings." />
-          {requests.some(item => !isBooked(item)) && (
-            <section className="request-panel">
-              <h2>Stay requests</h2>
-              {requests
-                .filter(item => !isBooked(item))
-                .map(item => (
-                  <article className="panel trip-row" key={item.ref}>
-                    <StatusText status={item.status} />
-                    <div>
-                      <h3>{item.destination}</h3>
-                      <p>
-                        {dateLabel(item.start)} to {dateLabel(item.end)}
-                      </p>
-                      <small>{item.ref}</small>
-                    </div>
-                    <button className="outline" onClick={() => go('request/' + item.ref)}>
-                      Track request
-                    </button>
-                  </article>
-                ))}
-            </section>
-          )}
+          {requestList('Stay requests', openRequests)}
           <div className="tabs">
             {['Upcoming', 'Current', 'Completed', 'Cancelled'].map(tab => (
               <button className={tab === tripTab ? 'selected' : ''} onClick={() => setTripTab(tab)} key={tab}>
@@ -1020,6 +1018,10 @@ export function Guest({
                 Find accommodation
               </button>
             </Empty>
+          )}
+          {requestList(
+            'Past requests',
+            unbooked.filter(item => !isOpen(item)),
           )}
         </div>
       )

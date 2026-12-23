@@ -9,7 +9,6 @@ type Props = {
   initialRole?: 'guest' | 'provider'
   onLogIn: (email: string, password: string) => Promise<Account>
   onSignUp: (input: SignUpInput) => Promise<Account>
-  onDone: (account: Account) => void
   onSwitch: (mode: 'login' | 'signup') => void
   onBack: () => void
 }
@@ -17,15 +16,7 @@ type Props = {
 type Values = { name: string; email: string; password: string; confirm: string }
 const empty: Values = { name: '', email: '', password: '', confirm: '' }
 
-export function AuthScreen({
-  mode,
-  initialRole = 'guest',
-  onLogIn,
-  onSignUp,
-  onDone,
-  onSwitch,
-  onBack,
-}: Props) {
+export function AuthScreen({ mode, initialRole = 'guest', onLogIn, onSignUp, onSwitch, onBack }: Props) {
   const [role, setRole] = useState<'guest' | 'provider'>(initialRole)
   const [values, setValues] = useState<Values>(empty)
   const [showPassword, setShowPassword] = useState(false)
@@ -61,10 +52,9 @@ export function AuthScreen({
     }
     setPending(true)
     try {
-      const account = signup
-        ? await onSignUp({ name: values.name, email: values.email, password: values.password, role })
-        : await onLogIn(values.email, values.password)
-      onDone(account)
+      // The app moves on by itself once there is an account.
+      if (signup) await onSignUp({ name: values.name, email: values.email, password: values.password, role })
+      else await onLogIn(values.email, values.password)
     } catch (caught) {
       setError(caught as AuthError)
       setPending(false)

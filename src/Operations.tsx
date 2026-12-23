@@ -14,7 +14,7 @@ import {
   Wallet,
   BedDouble,
 } from 'lucide-react'
-import { amenities, categories, dateLabel, localDate, money, numbersLabel } from './data'
+import { amenities, categories, dateLabel, deadlineLabel, localDate, money, numbersLabel } from './data'
 import {
   photoLimits,
   propertyTypes,
@@ -87,14 +87,24 @@ const notLive: Record<string, string> = {
   payouts: 'Payouts start once payments are live.',
   disputes: 'Refunds and disputes start once payments are live.',
 }
-/** The last six months, oldest first, as YYYY-MM keys with short labels. */
-function lastMonths() {
+/** What the charts can cover, in months from this one. Stays can be booked a year ahead. */
+const periods = {
+  'Next 6 months': [0, 5],
+  'Next 12 months': [0, 12],
+  'Last 6 months': [-5, 0],
+}
+/** A period's months, oldest first, as YYYY-MM keys with short labels. */
+function monthsIn(period: keyof typeof periods) {
   const now = new Date()
-  return Array.from({ length: 6 }, (_, i) => {
-    const date = new Date(now.getFullYear(), now.getMonth() - 5 + i, 1)
+  const [from, to] = periods[period]
+  return Array.from({ length: to - from + 1 }, (_, i) => {
+    const date = new Date(now.getFullYear(), now.getMonth() + from + i, 1)
     return {
       key: date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0'),
-      label: date.toLocaleDateString('en-ZA', { month: 'short' }),
+      label: date.toLocaleDateString('en-ZA', {
+        month: 'short',
+        year: date.getFullYear() === now.getFullYear() ? undefined : '2-digit',
+      }),
     }
   })
 }
@@ -229,7 +239,7 @@ export function Operations({
           '.',
       ),
   }
-  const [period, setPeriod] = useState('6')
+  const [period, setPeriod] = useState<keyof typeof periods>('Next 6 months')
   const title =
     page === 'request'
       ? 'Stay request'
@@ -259,10 +269,7 @@ export function Operations({
       dateLabel(item.start) +
       ' to ' +
       dateLabel(item.end) +
-      (item.deadline && item.status === 'Awaiting provider'
-        ? ', due ' +
-          new Date(item.deadline).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' })
-        : ''),
+      (item.deadline && item.status === 'Awaiting provider' ? ', due ' + deadlineLabel(item.deadline) : ''),
     status: item.status,
     amount: item.provider ? priceFor(item) : undefined,
   }))
@@ -270,6 +277,10 @@ export function Operations({
     item => item.status === 'Awaiting provider' || item.status === 'Accepted' || item.status === 'Confirmed',
   )
   const bookedRows = dispatchRows.filter(item => item.status === 'Confirmed')
+  const cancelledBookings = new Set(requestsInFlight.filter(item => item.cancellation).map(item => item.ref))
+  const everBookedRows = dispatchRows.filter(
+    item => item.status === 'Confirmed' || cancelledBookings.has(item.id),
+  )
 
   const propertyRows: RecordItem[] = properties.map(item => ({
     id: 'PR-' + item.id.slice(0, 6).toUpperCase(),
@@ -299,7 +310,7 @@ export function Operations({
   }))
   const upcomingRows = activeRows.filter(item => item.status === 'Accepted' || item.status === 'Confirmed')
   const bookingValue = bookedRows.reduce((sum, item) => sum + (item.amount ?? 0), 0)
-  const months = lastMonths()
+  const months = monthsIn(period)
   const booked = requestsInFlight.filter(item => item.status === 'Confirmed')
   const monthlyBookings = months.map(({ key }) => booked.filter(item => item.start.startsWith(key)).length)
   const monthlyValue = months.map(({ key }) =>
@@ -419,18 +430,19 @@ export function Operations({
           <h2>{heading}</h2>
           <label>
             Period
-            <select value={period} onChange={e => setPeriod(e.target.value)}>
-              <option value="6">Last 6 months</option>
-              <option value="3">Last 3 months</option>
+            <select value={period} onChange={e => setPeriod(e.target.value as keyof typeof periods)}>
+              {Object.keys(periods).map(name => (
+                <option key={name}>{name}</option>
+              ))}
             </select>
           </label>
         </div>
         <div className="chart-bars">
-          {values.slice(-Number(period)).map((value, i) => (
+          {values.map((value, i) => (
             <div key={i}>
               <b>{value}</b>
               <span style={{ height: Math.max(3, (value / Math.max(...values, 1)) * 120) }} />
-              <small>{months.slice(-Number(period))[i].label}</small>
+              <small>{months[i].label}</small>
             </div>
           ))}
         </div>
@@ -921,7 +933,7 @@ export function Operations({
             ['Confirmed bookings', bookedRows.length],
           ])}
           <p>Payouts start once payments are live. These figures come from your confirmed bookings.</p>
-          {chart('Monthly booking value (ZAR)', monthlyValue)}
+          {chart('Booking value by check-in month (ZAR)', monthlyValue)}
           {recordTable(bookedRows, 'Confirmed bookings', false)}
         </>
       )
@@ -931,8 +943,8 @@ export function Operations({
       content = (
         <>
           {stats(totals)}
-          {chart('Monthly bookings', monthlyBookings)}
-          {chart('Monthly booking value (ZAR)', monthlyValue)}
+          {chart('Bookings by check-in month', monthlyBookings)}
+          {chart('Booking value by check-in month (ZAR)', monthlyValue)}
         </>
       )
       break
@@ -1028,7 +1040,7 @@ export function Operations({
         page in notLive ? (
           <Empty>{notLive[page]}</Empty>
         ) : (
-          recordTable(page === 'audit' ? auditRows : page === 'bookings' ? bookedRows : [], title)
+          recordTable(page === 'audit' ? auditRows : page === 'bookings' ? everBookedRows : [], title)
         )
   }
   // Rooms, pricing and the calendar all belong to a property, so a new provider registers one first.

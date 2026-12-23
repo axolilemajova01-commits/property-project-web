@@ -1925,14 +1925,25 @@ td .status {
   align-items: flex-end;
   margin-bottom: var(--space-4);
 }
+.unreachable {
+  display: grid;
+  align-content: center;
+  justify-items: start;
+  gap: var(--space-4);
+  width: min(100% - 2 * var(--space-4), 560px);
+  min-height: 100dvh;
+  margin-inline: auto;
+}
 .chart-bars {
   display: flex;
+  overflow-x: auto;
   align-items: flex-end;
   gap: var(--space-4);
   min-height: 170px;
 }
 .chart-bars > div {
-  flex: 1;
+  flex: 1 0 52px;
+  white-space: nowrap;
   display: grid;
   gap: var(--space-2);
   font-size: var(--text-sm);
