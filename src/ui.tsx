@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Moon, Sun } from 'lucide-react'
+import { House } from 'lucide-react'
 import { BrandMark } from './Brand'
 export function useStored<T>(key: string, initial: T) {
   const [value, setValue] = useState<T>(() => {
@@ -42,19 +42,29 @@ export function Logo({ go }: { go: () => void }) {
     </button>
   )
 }
-export function Theme({ dark, toggle }: { dark: boolean; toggle: () => void }) {
+/** A property's photo, or a plain placeholder for properties that don't have one yet. */
+export function Photo({ src, alt }: { src: string; alt: string }) {
+  if (src) return <img src={src} alt={alt} loading="lazy" />
   return (
-    <button
-      className="icon-button"
-      aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}
-      onClick={toggle}
-    >
-      {dark ? <Sun size={19} /> : <Moon size={19} />}
-    </button>
+    <div className="photo-empty">
+      <House size={28} aria-hidden="true" />
+    </div>
   )
 }
-export function Badge({ children }: { children: ReactNode }) {
-  return <span className="badge">{children}</span>
+const tones: Record<string, string> = {
+  Confirmed: 'good',
+  Accepted: 'good',
+  Verified: 'good',
+  Pending: 'waiting',
+  'Awaiting provider': 'waiting',
+  'More information requested': 'waiting',
+  Rejected: 'bad',
+  Suspended: 'bad',
+  'No match': 'bad',
+}
+/** A request or property status, as a coloured word. Statuses that need nothing from anyone stay grey. */
+export function StatusText({ status }: { status: string }) {
+  return <span className={'status ' + (tones[status] ?? '')}>{status}</span>
 }
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="panel empty">{children}</div>

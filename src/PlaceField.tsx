@@ -5,7 +5,15 @@ import { findPlace, suggestPlaces, type Place } from './shared'
 const notAPlace = 'Choose a town, city or suburb from the suggestions.'
 
 /** Destination search: type any South African town, city or suburb and pick it from the suggestions. */
-export function PlaceField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+export function PlaceField({
+  value,
+  onChange,
+  label = 'Destination',
+}: {
+  value: string
+  onChange: (value: string) => void
+  label?: string
+}) {
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
   const input = useRef<HTMLInputElement>(null)
@@ -28,7 +36,7 @@ export function PlaceField({ value, onChange }: { value: string; onChange: (valu
       <MapPin />
       <label>
         <span>
-          Destination
+          {label}
           <input
             ref={input}
             role="combobox"

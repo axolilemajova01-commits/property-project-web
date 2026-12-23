@@ -10,8 +10,8 @@ export function Splash({ onContinue }: { onContinue: () => void }) {
         <h1 className="brand-wordmark">NTLO</h1>
         <p>A better way to find your stay.</p>
       </div>
-      <button className="plain splash-skip" onClick={onContinue}>
-        Continue to Ntlo <span aria-hidden="true">→</span>
+      <button className="primary splash-skip" onClick={onContinue}>
+        Continue to Ntlo
       </button>
     </main>
   )

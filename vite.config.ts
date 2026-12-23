@@ -5,11 +5,12 @@ const api = process.env.NTLO_API_URL ?? 'http://localhost:4000'
 
 export default defineConfig({
   server: {
-    // Lets the web app call the API at /auth, /graphql and /socket.io without CORS during development.
+    // Lets the web app call the API at the paths below without CORS during development.
     proxy: {
       '/graphql': api,
       '/auth': api,
       '/bookings': api,
+      '/properties': api,
       '/socket.io': { target: api, ws: true },
     },
   },

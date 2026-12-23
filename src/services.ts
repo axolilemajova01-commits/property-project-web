@@ -4,7 +4,7 @@ import type { Stay } from './shared'
 
 const config = import.meta.env
 const stayFields =
-  'name city image type rate score text features capacity rooms categories latitude longitude distance'
+  'name city image type rate score text features capacity rooms categories roomTypes { category capacity count rate } latitude longitude distance'
 const staySearch = parse(`query SearchStays($latitude: Float, $longitude: Float, $radiusKm: Float) {
   stays(latitude: $latitude, longitude: $longitude, radiusKm: $radiusKm) { ${stayFields} }
 }`)

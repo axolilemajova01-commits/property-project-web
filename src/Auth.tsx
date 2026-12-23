@@ -1,22 +1,12 @@
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
-import {
-  ArrowLeft,
-  Building2,
-  Check,
-  Circle,
-  Eye,
-  EyeOff,
-  Luggage,
-  ShieldCheck,
-  Timer,
-  Wallet,
-} from 'lucide-react'
+import { ArrowLeft, Check, Circle, Eye, EyeOff } from 'lucide-react'
 import { checkPassword, type PasswordCheck } from './shared'
 import type { Account, AuthError, SignUpInput } from './account'
-import { BrandMark } from './Brand'
+import { Logo } from './ui'
 
 type Props = {
   mode: 'login' | 'signup'
+  initialRole?: 'guest' | 'provider'
   onLogIn: (email: string, password: string) => Promise<Account>
   onSignUp: (input: SignUpInput) => Promise<Account>
   onDone: (account: Account) => void
@@ -27,8 +17,16 @@ type Props = {
 type Values = { name: string; email: string; password: string; confirm: string }
 const empty: Values = { name: '', email: '', password: '', confirm: '' }
 
-export function AuthScreen({ mode, onLogIn, onSignUp, onDone, onSwitch, onBack }: Props) {
-  const [role, setRole] = useState<'guest' | 'provider'>('guest')
+export function AuthScreen({
+  mode,
+  initialRole = 'guest',
+  onLogIn,
+  onSignUp,
+  onDone,
+  onSwitch,
+  onBack,
+}: Props) {
+  const [role, setRole] = useState<'guest' | 'provider'>(initialRole)
   const [values, setValues] = useState<Values>(empty)
   const [showPassword, setShowPassword] = useState(false)
   const [pending, setPending] = useState(false)
@@ -90,34 +88,24 @@ export function AuthScreen({ mode, onLogIn, onSignUp, onDone, onSwitch, onBack }
   return (
     <div className="auth">
       <aside className="auth-visual" aria-hidden="true">
-        <div className="auth-visual-brand">
-          <BrandMark />
-          <span className="brand-wordmark">NTLO</span>
-        </div>
+        <img src="/photos/hero.jpg" alt="" width={1800} height={1200} />
         <div className="auth-visual-copy">
-          <p className="eyebrow">
-            <span />
-            VERIFIED STAYS
-          </p>
           <h2>{signup ? 'Your next stay starts with one request.' : 'Welcome back to Ntlo.'}</h2>
           <ul>
-            <li>
-              <ShieldCheck size={18} /> Every property is verified before it can accept guests
-            </li>
-            <li>
-              <Timer size={18} /> Providers respond to requests within five minutes
-            </li>
-            <li>
-              <Wallet size={18} /> Clear nightly rates in rand, with no surprises at checkout
-            </li>
+            <li>Every property is verified before it can accept guests</li>
+            <li>Providers respond to requests within five minutes</li>
+            <li>Clear nightly rates in rand, with no surprises at checkout</li>
           </ul>
         </div>
       </aside>
 
       <main className="auth-main">
-        <button className="plain auth-back" onClick={onBack}>
-          <ArrowLeft size={16} /> Back to Ntlo
-        </button>
+        <div className="auth-top">
+          <Logo go={onBack} />
+          <button className="plain" onClick={onBack}>
+            <ArrowLeft size={16} /> Back to Ntlo
+          </button>
+        </div>
         <div className="auth-card">
           <h1>{signup ? 'Create your account' : 'Log in'}</h1>
           <p>
@@ -140,7 +128,6 @@ export function AuthScreen({ mode, onLogIn, onSignUp, onDone, onSwitch, onBack }
                   value="guest"
                   current={role}
                   onSelect={setRole}
-                  icon={<Luggage size={20} />}
                   title="Book a stay"
                   description="Find and request accommodation"
                 />
@@ -148,7 +135,6 @@ export function AuthScreen({ mode, onLogIn, onSignUp, onDone, onSwitch, onBack }
                   value="provider"
                   current={role}
                   onSelect={setRole}
-                  icon={<Building2 size={20} />}
                   title="List my property"
                   description="Receive and manage booking requests"
                 />
@@ -274,14 +260,12 @@ function RoleOption({
   value,
   current,
   onSelect,
-  icon,
   title,
   description,
 }: {
   value: 'guest' | 'provider'
   current: string
   onSelect: (value: 'guest' | 'provider') => void
-  icon: ReactNode
   title: string
   description: string
 }) {
@@ -294,7 +278,6 @@ function RoleOption({
         checked={current === value}
         onChange={() => onSelect(value)}
       />
-      <span className="role-icon">{icon}</span>
       <span>
         <b>{title}</b>
         <small>{description}</small>

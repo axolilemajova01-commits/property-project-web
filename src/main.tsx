@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import '@fontsource-variable/inter'
-import '@fontsource-variable/manrope'
+import '@fontsource-variable/archivo/wdth.css'
 import { Splash } from './Brand'
 import { AuthScreen } from './Auth'
 import { useAccount, type Account } from './account'
 import { Guest } from './Guest'
 import { useBookings } from './features/dispatch/bookings'
-import { Operations, baseRooms, properties } from './Operations'
-import { useStored } from './ui'
+import { Operations } from './Operations'
 import './style.css'
 
 type Role = 'guest' | 'property' | 'admin'
@@ -71,21 +69,7 @@ function App() {
   const { auth, role, page, reference } = useMemo(() => readRoute(hash, account), [hash, account])
   // Where to return after logging in or leaving the auth screens.
   const returnTo = useRef(auth ? 'guest/home' : hash.slice(1) || 'guest/home')
-  const [dark, setDark] = useStored('ntlo-dark', true)
   const [showSplash, setShowSplash] = useState(shouldShowSplash)
-  const [propertyList, setProperties] = useStored('ntlo-properties', properties)
-  const [rooms, setRooms] = useStored('ntlo-rooms', baseRooms)
-  const [blocks, setBlocks] = useStored<Record<string, boolean>>('ntlo-blocks', {})
-  // Browsers that opened earlier versions still store the removed sample properties: drop them once.
-  useEffect(() => {
-    const retired = new Set(['Thaba View Lodge', 'Morningside Suites', 'Jacaranda House', 'Riverside BNB'])
-    setProperties(list =>
-      list.some(item => retired.has(item.name)) ? list.filter(item => !retired.has(item.name)) : list,
-    )
-    setRooms(list =>
-      list.some(room => retired.has(room.property)) ? list.filter(room => !retired.has(room.property)) : list,
-    )
-  }, [setProperties, setRooms])
   const bookingView =
     account?.role === 'guest' && role === 'guest'
       ? 'guest'
@@ -95,21 +79,6 @@ function App() {
           ? 'admin'
           : undefined
   const { requests, dispatch, loaded, error } = useBookings(account?.id, bookingView)
-  const owned = useMemo(() => {
-    if (role !== 'property' || account?.role !== 'provider') return null
-    return new Set([
-      ...account.properties,
-      ...propertyList.filter(item => item.owner === account.id).map(item => item.name),
-    ])
-  }, [role, account, propertyList])
-  const myProperties = useMemo(
-    () => (owned ? propertyList.filter(item => owned.has(item.name)) : propertyList),
-    [owned, propertyList],
-  )
-  const myRooms = useMemo(
-    () => (owned ? rooms.filter(room => owned.has(room.property)) : rooms),
-    [owned, rooms],
-  )
   const dismissSplash = useCallback(() => {
     try {
       sessionStorage.setItem('ntlo-intro-seen', 'yes')
@@ -118,10 +87,6 @@ function App() {
     }
     setShowSplash(false)
   }, [])
-  useEffect(() => {
-    document.documentElement.dataset.theme = dark ? 'dark' : 'light'
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#111311' : '#f5f2eb')
-  }, [dark])
   useEffect(() => {
     if (!showSplash) return
     const timer = window.setTimeout(dismissSplash, 1800)
@@ -155,7 +120,6 @@ function App() {
     },
     [role],
   )
-  const toggle = () => setDark(value => !value)
   // Signed-out visitors who open an account page are sent to log in, then brought back.
   const locked = !auth && role === 'guest' && !account && accountPages.has(page)
   useEffect(() => {
@@ -177,6 +141,7 @@ function App() {
     return (
       <AuthScreen
         mode={auth}
+        initialRole={hash === '#signup/provider' ? 'provider' : 'guest'}
         onLogIn={logIn}
         onSignUp={signUp}
         onSwitch={next => {
@@ -233,8 +198,6 @@ function App() {
           reference={reference}
           page={page}
           go={go}
-          dark={dark}
-          toggle={toggle}
         />
       ) : (
         <Operations
@@ -245,19 +208,10 @@ function App() {
           bookingsError={error}
           dispatch={dispatch}
           reference={reference}
-          propertyList={myProperties}
-          propertyNames={propertyList.map(item => item.name)}
-          setProperties={setProperties}
-          rooms={myRooms}
-          setRooms={setRooms}
-          blocks={blocks}
-          setBlocks={setBlocks}
           key={role + ':' + (account?.id ?? 'preview')}
           role={role}
           page={page}
           go={go}
-          dark={dark}
-          toggle={toggle}
           // Only previews switch between sides; an account stays in its own workspace.
           switchRole={
             preview

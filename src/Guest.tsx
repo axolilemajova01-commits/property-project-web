@@ -1,23 +1,23 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import {
   ArrowRight,
   Bell,
-  BedDouble,
   CalendarDays,
-  Check,
   ChevronDown,
   CircleHelp,
   House,
   MapPin,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
+  ReceiptText,
   Star,
   BriefcaseBusiness,
   UserRound,
   Users,
 } from 'lucide-react'
 import { addDays, amenities, categories, dateLabel, localDate, money, type Stay } from './data'
-import { connectRealtime, loadStays, staysNear } from './services'
+import { connectRealtime, loadStays } from './services'
 import {
   distanceKm,
   findPlace,
@@ -31,7 +31,7 @@ import { PlaceField } from './PlaceField'
 import type { BookingAction } from './features/dispatch/bookings'
 import { RequestHistory } from './features/dispatch/RequestHistory'
 import type { Account } from './account'
-import { Badge, Empty, Logo, PageTitle, Theme, useDraft, useStored } from './ui'
+import { StatusText, Empty, Logo, PageTitle, Photo, useDraft, useStored } from './ui'
 
 const distanceOptions = [5, 10, 25, 50]
 /** "4.2 km" close by, "511 km" far away. */
@@ -59,14 +59,33 @@ function checkSearch({ destination, start, end, guests, rooms }: Search, today: 
   if (!(rooms >= 1 && rooms <= Math.min(maxRooms, guests))) return 'Each room needs at least one guest.'
   return ''
 }
+/**
+ * A search the guest chose to send, with the key that makes sending it twice harmless. The matching
+ * page sends only this, so going back to it, or reloading it, can't create another request. It is
+ * kept for the tab so it survives signing up, and signing out clears it with the rest of the search.
+ */
+const intentKey = 'ntlo-search-intent'
+type Intent = { criteria: string; key: string }
+function readIntent(): Intent | null {
+  try {
+    return JSON.parse(sessionStorage.getItem(intentKey) ?? 'null') as Intent | null
+  } catch {
+    return null
+  }
+}
+function writeIntent(intent: Intent | null) {
+  if (intent) sessionStorage.setItem(intentKey, JSON.stringify(intent))
+  else sessionStorage.removeItem(intentKey)
+}
+/** Opens a guest page in place of the current one, so Back skips the page being left. */
+const replacePage = (page: string) => location.replace('#guest/' + page)
+
 export function Guest({
   account,
   onLogOut,
   page,
   reference,
   go,
-  dark,
-  toggle,
   requests,
   dispatch,
   bookingsLoaded,
@@ -77,8 +96,6 @@ export function Guest({
   page: string
   reference?: string
   go: (page: string) => void
-  dark: boolean
-  toggle: () => void
   requests: StayRequest[]
   dispatch: (action: BookingAction) => Promise<StayRequest>
   bookingsLoaded: boolean
@@ -105,6 +122,7 @@ export function Guest({
       setEnd('')
     }
   }, [start, setStart, setEnd])
+  const [exploreQuery, setExploreQuery] = useState('')
   const [catalogue, setCatalogue] = useState<Stay[]>()
   const [catalogueError, setCatalogueError] = useState(false)
   useEffect(() => {
@@ -144,17 +162,9 @@ export function Guest({
       socket.disconnect()
     }
   }, [])
-  const submission = useRef<{ criteria: string; key: string } | undefined>(undefined)
-  const [bookingPending, setBookingPending] = useState(false)
-  const [bookingError, setBookingError] = useState('')
-  useEffect(() => {
-    if (page !== 'matching') return
-    if (searchProblem || !place) {
-      setFeedback(searchProblem || 'Choose a destination from the suggestions.')
-      go('requirements')
-      return
-    }
-    const details = {
+  const criteria =
+    place &&
+    JSON.stringify({
       destination: place.name,
       latitude: place.latitude,
       longitude: place.longitude,
@@ -165,29 +175,33 @@ export function Guest({
       category,
       options,
       distance: Number(distance),
+    })
+  const [bookingPending, setBookingPending] = useState(false)
+  const [bookingError, setBookingError] = useState('')
+  useEffect(() => {
+    if (page !== 'matching') return
+    const intent = readIntent()
+    if (searchProblem || !intent || intent.criteria !== criteria) {
+      setFeedback(searchProblem)
+      replacePage('requirements')
+      return
     }
-    const criteria = JSON.stringify(details)
-    if (submission.current?.criteria !== criteria) {
-      submission.current = { criteria, key: crypto.randomUUID() }
-    }
-    const { key } = submission.current
     let active = true
-    void dispatch({ type: 'submit', key, details }).then(
+    void dispatch({ type: 'submit', key: intent.key, details: JSON.parse(intent.criteria) }).then(
       request => {
-        if (!active) return
-        submission.current = undefined
-        go('request/' + request.ref)
+        writeIntent(null)
+        if (active) replacePage('request/' + request.ref)
       },
       error => {
         if (!active) return
         setFeedback(error instanceof Error ? error.message : 'Could not send your request. Please try again.')
-        go('requirements')
+        replacePage('requirements')
       },
     )
     return () => {
       active = false
     }
-  }, [page, searchProblem, place, start, end, guests, rooms, options, category, distance, go, dispatch])
+  }, [page, searchProblem, criteria, dispatch])
 
   async function runBookingAction(action: BookingAction) {
     setBookingPending(true)
@@ -293,11 +307,9 @@ export function Guest({
   }
   const staySummary = (
     <>
+      <p>{start && end ? dateLabel(start) + ' to ' + dateLabel(end) : 'Choose your dates'}</p>
       <p>
-        <CalendarDays size={16} /> {dateLabel(start)} → {dateLabel(end)}
-      </p>
-      <p>
-        <Users size={16} /> {guests} guests · {rooms} {rooms === 1 ? 'room' : 'rooms'}
+        {guests} {guests === 1 ? 'guest' : 'guests'}, {rooms} {rooms === 1 ? 'room' : 'rooms'}
       </p>
     </>
   )
@@ -310,81 +322,133 @@ export function Guest({
     case 'home':
       content = (
         <>
-          <section className="hero wrap">
-            <div className="hero-copy">
-              <div className="eyebrow">
-                <span /> STAY SOMEWHERE SPECIAL
-              </div>
-              <h1>
-                Find your kind
-                <br />
-                of <em>stay.</em>
+          <section className="wrap hero" aria-labelledby="home-title">
+            <div className="hero-head">
+              <h1 id="home-title">
+                Find your kind <em>of stay.</em>
               </h1>
               <p>
-                Tell us what you need. We’ll find a verified property
-                <br className="desktop" /> and ask them to host your stay.
+                Tell us where you’re going. We’ll match you with a verified property that fits your plans.
               </p>
+              <form className="search-bar" aria-label="Find a stay" onSubmit={search}>
+                {fields()}
+                <button className="primary">
+                  <Search size={20} aria-hidden="true" /> Find a stay
+                </button>
+              </form>
             </div>
-            <form className="search-bar" onSubmit={search}>
-              {fields()}
-              <button className="primary">
-                <Search size={17} /> Find accommodation
-              </button>
-            </form>
+            <div className="hero-scene">
+              <img className="hero-photo" src="/photos/hero.jpg" alt="" width={1800} height={1200} />
+            </div>
           </section>
           <section className="wrap explore" id="explore">
             <div className="section-head">
               <div>
-                <div className="eyebrow">
-                  <span /> FIND YOUR NEXT GETAWAY
-                </div>
                 <h2>Explore stays</h2>
-                <p>Explore the kinds of stays Ntlo can match you with.</p>
+                <p>Discover verified properties across South Africa.</p>
               </div>
               <button className="outline" onClick={() => go('explore')}>
-                View all stays <ArrowRight size={16} />
+                View all stays
               </button>
             </div>
-            {stayCards(catalogue?.slice(0, 3))}
+            {stayCards(catalogue?.slice(0, 3), true)}
+          </section>
+          <section className="home-benefits" aria-labelledby="benefits-title">
+            <div className="wrap">
+              <h2 id="benefits-title">Why choose NTLO?</h2>
+              <div className="home-benefits-grid">
+                <article>
+                  <ShieldCheck aria-hidden="true" size={30} />
+                  <h3>Verified properties</h3>
+                  <p>Each property is reviewed before it can receive stay requests.</p>
+                </article>
+                <article>
+                  <SlidersHorizontal aria-hidden="true" size={30} />
+                  <h3>Matched to your needs</h3>
+                  <p>Tell us your dates, location and requirements so we can find a suitable stay.</p>
+                </article>
+                <article>
+                  <ReceiptText aria-hidden="true" size={30} />
+                  <h3>A clear total</h3>
+                  <p>Review the accepted property and full price before confirming your booking.</p>
+                </article>
+              </div>
+            </div>
           </section>
           <section className="wrap how">
-            <h2>How Ntlo works</h2>
-            <div className="grid three">
+            <h2>How NTLO works</h2>
+            <ol className="steps">
               {[
-                [MapPin, 'Tell us where', 'Choose your destination, dates and requirements.'],
+                ['Tell us where', 'Choose your destination, dates and requirements.'],
                 [
-                  Search,
                   'Find a match',
-                  'Ntlo checks your requirements and sends the request to an eligible property.',
+                  'NTLO checks your requirements and sends the request to an eligible property.',
                 ],
                 [
-                  Check,
                   'Confirm your stay',
                   'Once a property accepts, review the full price and confirm your stay.',
                 ],
-              ].map(([Icon, title, body]) => {
-                const Symbol = Icon as typeof MapPin
-                return (
-                  <article className="panel" key={String(title)}>
-                    <Symbol />
-                    <h3>{String(title)}</h3>
-                    <p>{String(body)}</p>
-                  </article>
-                )
-              })}
-            </div>
+              ].map(([title, body]) => (
+                <li key={title}>
+                  <h3>{title}</h3>
+                  <p>{body}</p>
+                </li>
+              ))}
+            </ol>
           </section>
+          {!account && (
+            <section className="wrap home-provider" aria-labelledby="provider-title">
+              <div>
+                <h2 id="provider-title">Make room for more guests.</h2>
+                <p>
+                  Run a guesthouse, lodge or hotel? Join NTLO to receive stay requests, manage availability
+                  and welcome guests who fit your property.
+                </p>
+              </div>
+              <a href="#signup/provider" className="primary">
+                List your property <ArrowRight size={18} aria-hidden="true" />
+              </a>
+            </section>
+          )}
         </>
       )
       break
-    case 'explore':
+    case 'explore': {
+      const query = exploreQuery.trim().toLowerCase()
+      const results = catalogue?.filter(stay =>
+        [stay.name, stay.city, stay.type].some(value => value.toLowerCase().includes(query)),
+      )
       content = (
-        <div className="wrap inner">
-          <PageTitle title="Explore stays" description="Browse verified accommodation across South Africa." />
-          {stayCards(catalogue)}
+        <div className="wrap inner explore-page">
+          <section aria-labelledby="explore-title">
+            <div className="page-title">
+              <div>
+                <h1 id="explore-title">Explore stays</h1>
+                <p>
+                  Browse verified properties across South Africa, then start a stay request in the area you
+                  like.
+                </p>
+              </div>
+              <label className="explore-filter">
+                <span>Filter properties</span>
+                <input
+                  type="search"
+                  placeholder="City, property or type"
+                  value={exploreQuery}
+                  onChange={event => setExploreQuery(event.target.value)}
+                />
+              </label>
+            </div>
+            {query && catalogue?.length && !results?.length ? (
+              <Empty>No properties match your filter.</Empty>
+            ) : (
+              stayCards(results)
+            )}
+          </section>
         </div>
       )
       break
+    }
     case 'requirements':
       content = (
         <div className="wrap inner">
@@ -398,7 +462,10 @@ export function Guest({
               onSubmit={e => {
                 e.preventDefault()
                 setFeedback(searchProblem)
-                if (!searchProblem) go('matching')
+                if (searchProblem || !criteria) return
+                // After a failed attempt the same search keeps its key, so a request that did arrive isn't doubled.
+                if (readIntent()?.criteria !== criteria) writeIntent({ criteria, key: crypto.randomUUID() })
+                go('matching')
               }}
             >
               <h2>Stay details</h2>
@@ -427,7 +494,7 @@ export function Guest({
               </div>
               <fieldset>
                 <legend>Room category</legend>
-                <div className="grid two">
+                <div className="choices">
                   {categories.map((label, i) => (
                     <label className="choice" key={label}>
                       <input
@@ -455,7 +522,7 @@ export function Guest({
               </fieldset>
               <fieldset>
                 <legend>Additional requirements</legend>
-                <div className="chips">
+                <div className="checks">
                   {amenities.map(option => (
                     <label key={option}>
                       <input
@@ -480,17 +547,17 @@ export function Guest({
                 </p>
               )}
               <button className="primary">
-                {account ? 'Request a stay' : 'Sign up to send your request'} <ArrowRight size={18} />
+                {account ? 'Request a stay' : 'Sign up to send your request'}
               </button>
               {!account && (
                 <small>Already have an account? You can log in instead. We’ll keep your search.</small>
               )}
             </form>
-            <aside className="panel sticky form-stack">
+            <aside className="panel sticky form-stack booking-summary">
               <h2>{place?.name ?? 'Your stay'}</h2>
               {staySummary}
               <p>
-                Within {distance} km · {category}
+                Within {distance} km, {category}
               </p>
               {matchPreview()}
             </aside>
@@ -501,7 +568,7 @@ export function Guest({
     case 'matching':
       content = (
         <div className="wrap inner center">
-          <div className="panel feature">
+          <div className="panel feature booking-progress">
             <div className="spinner" />
             <h1>Finding eligible properties</h1>
             <p role="status">Checking your dates and stay requirements.</p>
@@ -546,44 +613,40 @@ export function Guest({
           ? 'Waiting for a property to accept'
           : active.status === 'Cancelled'
             ? 'Request cancelled'
-            : 'No property accepted your request'
+            : active.status === 'Expired'
+              ? 'Time to confirm has passed'
+              : 'No property accepted your request'
       function update(type: 'cancel' | 'swap') {
         if (!bookingPending && active && match)
           void runBookingAction({ type, ref: active.ref, provider: match.name })
       }
       content = (
         <div className="wrap inner request-panel">
-          <PageTitle title={title} description={active.ref + ' · ' + active.destination} />
+          <PageTitle title={title} description={active.ref + ', ' + active.destination} />
           <div className="split">
             <div>
               {accepted ? (
                 <article className="panel details">
-                  <img src={accepted.image} alt={accepted.name} />
+                  <Photo src={accepted.image} alt={accepted.name} />
                   <div>
-                    <Badge>
-                      <ShieldCheck size={15} /> Verified provider
-                    </Badge>
                     <h2>{accepted.name}</h2>
                     <p>
-                      <MapPin size={16} /> {accepted.city} · ★ {accepted.score}
+                      Verified provider in {accepted.city}, rated {accepted.score}
                     </p>
                     <p>{accepted.text}</p>
                     <h3>Why this fits</h3>
                     <p>
-                      <BedDouble size={16} /> {active.category}
+                      {active.room ? active.room + ', ' : ''}
+                      {active.category}
                       {accepted.distance !== undefined &&
-                        ' · ' + km(accepted.distance) + ' from ' + active.destination}
+                        ', ' + km(accepted.distance) + ' from ' + active.destination}
                     </p>
-                    <div className="chips">
-                      {accepted.features.map(feature => (
-                        <Badge key={feature}>{feature}</Badge>
-                      ))}
-                    </div>
+                    {accepted.features.length > 0 && <p>{accepted.features.join(', ')}</p>}
                   </div>
                 </article>
               ) : (
                 <div className="panel form-stack">
-                  <Badge>{active.status}</Badge>
+                  <StatusText status={active.status} />
                   <p>
                     {active.status === 'Awaiting provider'
                       ? active.fallback
@@ -591,7 +654,9 @@ export function Guest({
                         : 'We’ve sent your request to an eligible provider. If they decline or miss the deadline, we’ll try the next eligible provider.'
                       : active.status === 'Cancelled'
                         ? 'This request is closed.'
-                        : 'Try different dates or requirements to find more eligible properties.'}
+                        : active.status === 'Expired'
+                          ? 'You didn’t confirm in time, so the property’s rooms were released. Send a new request to stay there.'
+                          : 'Try different dates or requirements to find more eligible properties.'}
                   </p>
                   {active.deadline && (
                     <p>
@@ -617,20 +682,34 @@ export function Guest({
                 <RequestHistory request={active} />
               </div>
             </div>
-            <aside className="panel sticky form-stack">
+            <aside className="panel sticky form-stack booking-summary">
               <h2>{accepted ? money(priceFor(active)) + ' total' : 'Stay details'}</h2>
               <p>
-                <CalendarDays size={16} /> {dateLabel(active.start)} → {dateLabel(active.end)}
+                {dateLabel(active.start)} to {dateLabel(active.end)}
               </p>
               <p>
-                <Users size={16} /> {active.guests} guests · {active.rooms} room(s)
+                {active.guests} {active.guests === 1 ? 'guest' : 'guests'}, {active.rooms}{' '}
+                {active.rooms === 1 ? 'room' : 'rooms'}
               </p>
               {accepted && (
                 <>
                   <p>
                     {money(accepted.rate)} × {nightsFor(active)} night(s) × {active.rooms} room(s)
                   </p>
-                  <p>Additional fees · {money(0)}</p>
+                  <p>Additional fees: {money(0)}</p>
+                  {active.deadline && (
+                    <p>
+                      Confirm by{' '}
+                      {new Date(active.deadline).toLocaleString('en-ZA', {
+                        weekday: 'short',
+                        day: 'numeric',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                      . After that the rooms are released.
+                    </p>
+                  )}
                   {review ? (
                     <form className="form-stack" onSubmit={confirm}>
                       <label>
@@ -645,7 +724,7 @@ export function Guest({
                   ) : (
                     <>
                       <button className="primary" onClick={() => go('review/' + active.ref)}>
-                        Review booking <ArrowRight size={17} />
+                        Review booking
                       </button>
                       {!active.swapped &&
                         active.candidates.some(
@@ -684,20 +763,21 @@ export function Guest({
               />
               <div className="split">
                 <article className="panel details">
-                  <img src={trip.stay.image} alt={trip.stay.name} />
+                  <Photo src={trip.stay.image} alt={trip.stay.name} />
                   <div>
                     <h2>{trip.stay.name}</h2>
                     <p>{trip.stay.city}, South Africa</p>
                     <p>
-                      {dateLabel(trip.start)} → {dateLabel(trip.end)}
+                      {dateLabel(trip.start)} to {dateLabel(trip.end)}
                     </p>
                     <p>
-                      {trip.name} · {trip.guests} guests · {trip.rooms} room(s) · {trip.category}
+                      {trip.name}, {trip.guests} {trip.guests === 1 ? 'guest' : 'guests'}, {trip.rooms}{' '}
+                      {trip.category} {trip.rooms === 1 ? 'room' : 'rooms'}
                     </p>
                   </div>
                 </article>
-                <aside className="panel form-stack">
-                  <Badge>Confirmed</Badge>
+                <aside className="panel form-stack booking-summary">
+                  <StatusText status="Confirmed" />
                   <h2>{money(trip.total)}</h2>
                   <p>No payment taken yet</p>
                   {active && <RequestHistory request={active} />}
@@ -742,12 +822,13 @@ export function Guest({
                 .filter(item => item.status !== 'Confirmed')
                 .map(item => (
                   <article className="panel trip-row" key={item.ref}>
-                    <Badge>{item.status}</Badge>
+                    <StatusText status={item.status} />
                     <div>
                       <h3>{item.destination}</h3>
                       <p>
-                        {item.ref} · {dateLabel(item.start)} → {dateLabel(item.end)}
+                        {dateLabel(item.start)} to {dateLabel(item.end)}
                       </p>
+                      <small>{item.ref}</small>
                     </div>
                     <button className="outline" onClick={() => go('request/' + item.ref)}>
                       Track request
@@ -766,13 +847,14 @@ export function Guest({
           {list.length ? (
             list.map(item => (
               <article className="panel trip-row" key={item.ref}>
-                <img src={item.stay.image} alt="" />
+                <Photo src={item.stay.image} alt="" />
                 <div>
-                  <Badge>Confirmed</Badge>
+                  <StatusText status="Confirmed" />
                   <h3>{item.stay.name}</h3>
                   <p>
-                    {item.stay.city} · {item.ref} · {dateLabel(item.start)} → {dateLabel(item.end)}
+                    {item.stay.city}, {dateLabel(item.start)} to {dateLabel(item.end)}
                   </p>
+                  <small>{item.ref}</small>
                 </div>
                 <button className="outline" onClick={() => go('trip/' + item.ref)}>
                   View details
@@ -806,7 +888,7 @@ export function Guest({
               <span>
                 <b>{item.status}</b>
                 <small>
-                  {item.destination} · {item.ref}
+                  {item.destination}, {item.ref}
                 </small>
               </span>
               <ArrowRight size={17} />
@@ -872,7 +954,7 @@ export function Guest({
                 </aside>
               ) : (
                 <aside className="panel form-stack">
-                  <h2>Your Ntlo account</h2>
+                  <h2>Your NTLO account</h2>
                   <p>Log in to keep your requests and trips with your account.</p>
                   <div className="actions">
                     <a className="primary" href="#login">
@@ -884,10 +966,6 @@ export function Guest({
                   </div>
                 </aside>
               )}
-              <aside className="panel">
-                <h2>Appearance</h2>
-                <Theme dark={dark} toggle={toggle} />
-              </aside>
             </div>
           </div>
         </div>
@@ -897,7 +975,7 @@ export function Guest({
       content = (
         <div className="wrap inner">
           <PageTitle title="How can we help?" />
-          <section className="panel form-stack">
+          <section className="panel questions">
             {[
               [
                 'How do I find a stay?',
@@ -922,10 +1000,10 @@ export function Guest({
       content = (
         <div className="wrap inner center">
           <div className="panel feature">
-            <h1>Welcome to Ntlo</h1>
+            <h1>Welcome to NTLO</h1>
             <p>Find verified accommodation across South Africa.</p>
             <button className="primary" onClick={() => go('home')}>
-              Explore Ntlo <ArrowRight size={17} />
+              Explore NTLO
             </button>
           </div>
         </div>
@@ -995,15 +1073,15 @@ export function Guest({
       </div>
     )
   }
-  function stayCards(list?: Stay[]) {
+  function stayCards(list?: Stay[], featured = false) {
     if (catalogueError) return <Empty>We couldn’t load properties. Refresh the page to try again.</Empty>
     if (!list) return <Empty>Loading properties…</Empty>
     if (!list.length) return <Empty>No verified properties yet.</Empty>
     return (
-      <div className="grid three">
+      <div className={featured ? 'stay-list featured-stays' : 'stay-list'}>
         {list.map(stay => (
           <button
-            className="stay-card"
+            className="stay-row"
             key={stay.name}
             onClick={() => {
               setDestination(nearestPlace(stay).name)
@@ -1011,25 +1089,23 @@ export function Guest({
               go('requirements')
             }}
           >
-            <div className="card-image">
-              <img src={stay.image} alt={stay.name} loading="lazy" />
-              <Badge>
-                <ShieldCheck size={13} /> Verified
-              </Badge>
-            </div>
-            <div className="card-copy">
-              <small>
-                <MapPin size={14} /> {stay.city} · {stay.type}
-              </small>
-              <div className="card-heading">
-                <h3>{stay.name}</h3>
-                <span>
-                  <Star size={15} fill="currentColor" /> {stay.score}
-                </span>
-              </div>
-              <p>
+            <Photo src={stay.image} alt={stay.name} />
+            <div className="stay-copy">
+              <h3>{stay.name}</h3>
+              <p className="stay-rate">
                 <b>{money(stay.rate)}</b> / night
               </p>
+              <div>
+                <p>
+                  Verified {stay.type.toLowerCase()} in {stay.city}
+                </p>
+                {stay.score && (
+                  <p className="stay-score">
+                    <Star size={15} fill="currentColor" aria-hidden="true" /> Rated {stay.score}
+                  </p>
+                )}
+              </div>
+              <span className="stay-action">Find a stay nearby</span>
             </div>
           </button>
         ))}
@@ -1047,13 +1123,17 @@ export function Guest({
               account ? ['trips', 'My Trips'] : ['explore', 'Explore stays'],
               ['help', 'Help'],
             ].map(([id, label]) => (
-              <button key={id} className={page === id ? 'active' : ''} onClick={() => go(id)}>
+              <button
+                key={id}
+                className={page === id ? 'active' : ''}
+                aria-current={page === id ? 'page' : undefined}
+                onClick={() => go(id)}
+              >
                 {label}
               </button>
             ))}
           </nav>
           <div className="actions">
-            <Theme dark={dark} toggle={toggle} />
             {account ? (
               <>
                 <button
@@ -1075,7 +1155,7 @@ export function Guest({
               </>
             ) : (
               <div className="header-auth">
-                <a className="outline" href="#login">
+                <a className="plain" href="#login">
                   Log in
                 </a>
                 <a className="primary" href="#signup">
@@ -1086,7 +1166,13 @@ export function Guest({
           </div>
         </div>
       </header>
-      <main>
+      <main
+        className={
+          ['requirements', 'matching', 'request', 'review', 'confirmation', 'trip', 'trips'].includes(page)
+            ? 'booking-page'
+            : undefined
+        }
+      >
         {['request', 'review', 'confirmation', 'trip', 'trips', 'notifications'].includes(page) ? (
           <>
             {bookingsError && (
@@ -1111,12 +1197,35 @@ export function Guest({
           content
         )}
       </main>
-      <footer className="wrap footer">
-        <Logo go={() => go('home')} />
-        <p>© {new Date().getFullYear()} Ntlo · Verified accommodation across South Africa</p>
-        <button className="plain" onClick={() => go('help')}>
-          <CircleHelp size={16} /> Help
-        </button>
+      <footer className="footer">
+        <div className="wrap footer-content">
+          <div className="footer-brand">
+            <Logo go={() => go('home')} />
+            <p>Connecting guests with verified accommodation across South Africa.</p>
+          </div>
+          <nav aria-label="Explore" className="footer-links">
+            <h2>Explore</h2>
+            <a href="#guest/home">Home</a>
+            <a href="#guest/explore">Explore stays</a>
+            <a href="#guest/trips">My trips</a>
+          </nav>
+          <nav aria-label="Support" className="footer-links">
+            <h2>Support</h2>
+            <a href="#guest/help">Help centre</a>
+            {account ? <a href="#guest/profile">My account</a> : <a href="#login">Log in</a>}
+          </nav>
+          {!account && (
+            <nav aria-label="For property providers" className="footer-links footer-provider">
+              <h2>For providers</h2>
+              <a href="#signup/provider">List your property</a>
+              <a href="#login">Provider log in</a>
+            </nav>
+          )}
+        </div>
+        <div className="wrap footer-bottom">
+          <p>© {new Date().getFullYear()} NTLO. All rights reserved.</p>
+          <span>South Africa</span>
+        </div>
       </footer>
       <nav className="mobile-nav" aria-label="Mobile guest navigation">
         {(account
@@ -1137,6 +1246,7 @@ export function Guest({
           return (
             <button
               className={page === id ? 'active' : ''}
+              aria-current={page === id ? 'page' : undefined}
               key={String(id)}
               onClick={() =>
                 id === 'notifications'

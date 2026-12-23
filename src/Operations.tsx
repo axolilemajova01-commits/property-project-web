@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from 'react'
 import {
-  ArrowRight,
   Bell,
   Building2,
   CalendarDays,
@@ -17,12 +16,14 @@ import {
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react'
-import { categories, dateLabel, localDate, money, stays } from './data'
+import { amenities, categories, dateLabel, localDate, money } from './data'
+import { propertyTypes, type ManagedProperty, type PropertyRoom } from './shared'
+import { useProperties, type Decision } from './features/properties/properties'
+import { PlaceField } from './PlaceField'
 import { nightsFor, priceFor, type StayRequest } from './features/dispatch/model'
 import type { BookingAction } from './features/dispatch/bookings'
 import { RequestHistory } from './features/dispatch/RequestHistory'
-import { type Dispatch, type SetStateAction } from 'react'
-import { Badge, Empty, Logo, PageTitle, Theme, useStored } from './ui'
+import { StatusText, Empty, Logo, PageTitle, Photo, useStored } from './ui'
 import type { Account } from './account'
 
 export type RecordItem = {
@@ -31,18 +32,20 @@ export type RecordItem = {
   detail: string
   status: string
   amount?: number
-  /** Account id of the provider who registered it here. Seeded properties are owned in the database. */
-  owner?: string
+  /** Set when the row is a property. */
+  propertyId?: string
 }
-export type Room = {
-  id: string
-  name: string
-  property: string
-  category: string
-  capacity: number
-  minimum: number
-  maximum: number
+/** An empty form for a new room. */
+const newRoom = {
+  name: '',
+  category: 'Comfort',
+  capacity: 2,
+  count: 1,
+  rate: 950,
+  minimum: 900,
+  maximum: 1200,
 }
+const roomsLabel = (count: number) => count + (count === 1 ? ' room' : ' rooms')
 const propertyPages = [
   ['overview', 'Dashboard', LayoutDashboard],
   ['requests', 'Booking Requests', ClipboardList],
@@ -69,34 +72,6 @@ const adminPages = [
   ['audit', 'Audit Logs', ClipboardList],
   ['settings', 'Settings', Settings],
 ] as const
-export const properties: RecordItem[] = [
-  ...stays.map((stay, i) => ({
-    id: 'PR-10' + i,
-    name: stay.name,
-    detail: stay.city + ' · ' + stay.rooms + ' rooms',
-    status: 'Verified',
-  })),
-]
-export const baseRooms: Room[] = [
-  {
-    id: 'RM-101',
-    name: 'Garden Suite',
-    property: stays[0].name,
-    category: 'Comfort',
-    capacity: 2,
-    minimum: 950,
-    maximum: 1300,
-  },
-  {
-    id: 'RM-102',
-    name: 'Olive Studio',
-    property: stays[0].name,
-    category: 'Basic',
-    capacity: 2,
-    minimum: 750,
-    maximum: 1000,
-  },
-]
 /** Admin pages whose data the API doesn't provide yet. */
 const notLive: Record<string, string> = {
   users: 'User management arrives with the admin API.',
@@ -123,19 +98,10 @@ export function Operations({
   reference,
   go,
   switchRole,
-  dark,
-  toggle,
   requestsInFlight,
   dispatch,
   bookingsLoaded,
   bookingsError,
-  propertyList,
-  propertyNames,
-  setProperties,
-  rooms,
-  setRooms,
-  blocks,
-  setBlocks,
 }: {
   account: Account | null
   onLogOut: () => void
@@ -145,31 +111,24 @@ export function Operations({
   go: (page: string) => void
   /** Opens the guest side. Only given in preview mode. */
   switchRole?: () => void
-  dark: boolean
-  toggle: () => void
   requestsInFlight: StayRequest[]
   dispatch: (action: BookingAction) => Promise<StayRequest>
   bookingsLoaded: boolean
   bookingsError?: string
-  propertyList: RecordItem[]
-  /** Every property name on the platform, so a new registration can't reuse one. */
-  propertyNames: string[]
-  setProperties: Dispatch<SetStateAction<RecordItem[]>>
-  rooms: Room[]
-  setRooms: Dispatch<SetStateAction<Room[]>>
-  blocks: Record<string, boolean>
-  setBlocks: Dispatch<SetStateAction<Record<string, boolean>>>
 }) {
   const admin = role === 'admin'
   const pages = admin ? adminPages : propertyPages
-  const [audit, setAudit] = useStored<RecordItem[]>('ntlo-audit', [])
+  const { properties, audit, loaded, error, saveProperty, saveRoom, setBlock, decide } = useProperties(
+    account?.id,
+    admin,
+  )
   const [settings, setSettings] = useStored('ntlo-' + role + '-settings', { notifications: true })
   const displayName = account?.name ?? (admin ? 'Administration' : 'Property workspace')
   const [drawer, setDrawer] = useState(false)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('All')
   const [selected, setSelected] = useState<RecordItem>()
-  const [edit, setEdit] = useState<Room>()
+  const [edit, setEdit] = useState<Partial<PropertyRoom> & typeof newRoom>()
   const [reason, setReason] = useState('')
   const [responding, setResponding] = useState(false)
   const [responseError, setResponseError] = useState('')
@@ -187,19 +146,30 @@ export function Operations({
   }
   const [feedback, setFeedback] = useState('')
   const [month, setMonth] = useState(() => localDate().slice(0, 7))
-  const [picked, setProperty] = useState('')
+  const [picked, setPicked] = useState('')
   // Fall back to the first property this account can see, e.g. after registering one.
-  const property = propertyList.some(item => item.name === picked) ? picked : (propertyList[0]?.name ?? '')
-  const [cell, setCell] = useState<{ key: string; name: string; date: string }>()
-  const [registration, setRegistration] = useState({
-    name: '',
-    city: '',
-    rooms: '',
-    facilities: '',
-    photos: '',
-    documents: '',
-  })
-  const [step, setStep] = useState(0)
+  const property = properties.find(item => item.id === picked) ?? properties[0]
+  const [cell, setCell] = useState<{ roomId: string; date: string }>()
+  // The property being changed on the registration form; none when registering a new one.
+  const [editing, setEditing] = useState<ManagedProperty>()
+  const [town, setTown] = useState('')
+  const [saving, setSaving] = useState(false)
+  /** Saves a change to the API, showing what went wrong if it is refused. Returns whether it worked. */
+  async function run(change: () => Promise<unknown>, done: string) {
+    if (saving) return false
+    setSaving(true)
+    setFeedback('')
+    try {
+      await change()
+      setFeedback(done)
+      return true
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : 'Could not save your change. Try again.')
+      return false
+    } finally {
+      setSaving(false)
+    }
+  }
   const [period, setPeriod] = useState('6')
   const title =
     page === 'request'
@@ -209,7 +179,8 @@ export function Operations({
           ? 'Platform Overview'
           : 'Property Dashboard'
         : (pages.find(([id]) => id === page)?.[1] ?? 'Property registration')
-  const scopedRooms = rooms.filter(room => room.property === property)
+  const rooms = properties.flatMap(item => item.rooms.map(room => ({ ...room, property: item.name })))
+  const today = localDate()
   const offers = requestsInFlight.filter(item => item.status === 'Awaiting provider')
   const pending = offers.length
   const current = requestsInFlight.find(item => item.ref === reference)
@@ -218,14 +189,14 @@ export function Operations({
     name: item.provider?.name ?? item.destination,
     detail:
       item.category +
-      ' · ' +
+      ', ' +
       item.guests +
-      ' guest(s) · ' +
+      ' guest(s), ' +
       dateLabel(item.start) +
-      ' → ' +
+      ' to ' +
       dateLabel(item.end) +
-      (item.deadline
-        ? ' · Due ' +
+      (item.deadline && item.status === 'Awaiting provider'
+        ? ', due ' +
           new Date(item.deadline).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' })
         : ''),
     status: item.status,
@@ -236,9 +207,28 @@ export function Operations({
   )
   const bookedRows = dispatchRows.filter(item => item.status === 'Confirmed')
 
-  const verification = propertyList.filter(
+  const propertyRows: RecordItem[] = properties.map(item => ({
+    id: 'PR-' + item.id.slice(0, 6).toUpperCase(),
+    propertyId: item.id,
+    name: item.name,
+    detail:
+      item.city + ', ' + item.type + ', ' + roomsLabel(item.rooms.reduce((sum, room) => sum + room.count, 0)),
+    status: item.status,
+  }))
+  const selectedProperty = properties.find(item => item.id === selected?.propertyId)
+  const verification = propertyRows.filter(
     item => item.status === 'Pending' || item.status === 'More information requested',
   )
+  const auditRows: RecordItem[] = audit.map(entry => ({
+    id: 'AU-' + entry.id,
+    name: entry.property,
+    detail:
+      entry.actor +
+      ', ' +
+      new Date(entry.at).toLocaleString('en-ZA') +
+      (entry.reason ? ': ' + entry.reason : ''),
+    status: entry.status,
+  }))
   const upcomingRows = activeRows.filter(item => item.status === 'Accepted' || item.status === 'Confirmed')
   const bookingValue = bookedRows.reduce((sum, item) => sum + (item.amount ?? 0), 0)
   const months = lastMonths()
@@ -250,15 +240,22 @@ export function Operations({
   const totals = admin
     ? [
         ['Stay requests', dispatchRows.length],
-        ['Registered properties', propertyList.length],
-        ['Verified properties', propertyList.filter(item => item.status === 'Verified').length],
+        ['Registered properties', properties.length],
+        ['Verified properties', properties.filter(item => item.status === 'Verified').length],
         ['Active bookings', upcomingRows.length],
         ['Pending verifications', verification.length],
         ['Confirmed booking value', money(bookingValue)],
       ]
     : [
-        ['Total rooms', rooms.length],
-        ['Available rooms today', rooms.filter(room => !blocks[room.id + ':' + localDate()]).length],
+        ['Total rooms', rooms.reduce((sum, room) => sum + room.count, 0)],
+        [
+          'Available rooms today',
+          rooms.reduce(
+            (sum, room) =>
+              sum + (room.blocked.includes(today) ? 0 : Math.max(0, room.count - (room.taken[today] ?? 0))),
+            0,
+          ),
+        ],
         ['Active bookings', upcomingRows.length],
         ['Pending requests', pending],
       ]
@@ -322,7 +319,7 @@ export function Operations({
                   </td>
                   <td data-label="Details">{item.detail}</td>
                   <td data-label="Status">
-                    <Badge>{item.status}</Badge>
+                    <StatusText status={item.status} />
                   </td>
                   <td data-label="Amount">{item.amount === undefined ? '—' : money(item.amount)}</td>
                   <td>
@@ -338,7 +335,7 @@ export function Operations({
                         setFeedback('')
                       }}
                     >
-                      View <ArrowRight size={15} />
+                      View
                     </button>
                   </td>
                 </tr>
@@ -376,74 +373,70 @@ export function Operations({
       </section>
     )
   }
-  function decide(status: string) {
-    if (!selected) return
-    if (admin && status !== 'Verified' && !reason.trim()) {
+  async function review(status: Decision) {
+    if (!selected?.propertyId) return
+    const id = selected.propertyId
+    if (status !== 'Verified' && !reason.trim()) {
       setFeedback('Enter a reason for this decision.')
       return
     }
-    const updated = { ...selected, status }
-    if (admin) {
-      setProperties(items => items.map(item => (item.id === selected.id ? updated : item)))
-      setAudit(items => [
-        {
-          id: 'AU-' + crypto.randomUUID().slice(0, 6),
-          name: status,
-          detail:
-            displayName +
-            ' · ' +
-            selected.id +
-            ' · ' +
-            new Date().toLocaleString('en-ZA') +
-            (reason ? ' · ' + reason : ''),
-          status: 'Recorded',
-        },
-        ...items,
-      ])
-    }
-    setSelected(updated)
-    setFeedback('Decision saved.')
+    if (await run(() => decide(id, status, reason.trim()), 'Decision saved.')) setReason('')
   }
-  function roomForm(event: FormEvent<HTMLFormElement>) {
+  async function roomForm(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!edit || !property) return
+    const values = new FormData(event.currentTarget)
+    const number = (name: string) => Number(values.get(name))
+    const input = {
+      name: String(values.get('name')).trim(),
+      category: String(values.get('category')),
+      capacity: number('capacity'),
+      count: number('count'),
+      rate: number('rate'),
+      minimum: number('minimum'),
+      maximum: number('maximum'),
+    }
+    if (await run(() => saveRoom(property.id, input, edit.id), 'Room saved.')) setEdit(undefined)
+  }
+  async function propertyForm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const values = new FormData(event.currentTarget)
-    const minimum = Number(values.get('minimum')),
-      maximum = Number(values.get('maximum'))
-    if (maximum < minimum) {
-      setFeedback('Maximum price must be at least the minimum.')
-      return
-    }
-    const entry = {
-      id: edit?.id || 'RM-' + crypto.randomUUID().slice(0, 6),
+    const input = {
       name: String(values.get('name')).trim(),
-      property: edit?.property ?? property,
-      category: String(values.get('category')),
-      capacity: Number(values.get('capacity')),
-      minimum,
-      maximum,
+      city: town,
+      type: String(values.get('type')),
+      description: String(values.get('description')).trim(),
+      features: values.getAll('features').map(String),
     }
-    if (!entry.name) return
-    setRooms(items =>
-      items.some(item => item.id === entry.id)
-        ? items.map(item => (item.id === entry.id ? entry : item))
-        : [...items, entry],
+    const saved = await run(() => saveProperty(input, editing?.id), '')
+    if (!saved) return
+    navigate('properties')
+    setFeedback(
+      editing
+        ? 'Property sent back for review.'
+        : 'Property submitted for review. Add its rooms so it can take bookings once verified.',
     )
-    setEdit(undefined)
-    setFeedback('Room saved.')
+  }
+  function openPropertyForm(item?: ManagedProperty) {
+    navigate('register')
+    setEditing(item)
+    setTown(item?.city ?? '')
   }
   const roomSelector = (
     <label className="property-picker">
       Property
       <select
-        value={property}
+        value={property?.id}
         onChange={e => {
-          setProperty(e.target.value)
+          setPicked(e.target.value)
           setEdit(undefined)
           setCell(undefined)
         }}
       >
-        {propertyList.map(item => (
-          <option key={item.id}>{item.name}</option>
+        {properties.map(item => (
+          <option key={item.id} value={item.id}>
+            {item.name}
+          </option>
         ))}
       </select>
     </label>
@@ -497,23 +490,27 @@ export function Operations({
                 {responseError}
               </p>
             )}
-            <Badge>{current.status}</Badge>
+            <StatusText status={current.status} />
             <h2>{current.provider?.name ?? current.destination}</h2>
+            {current.room && <p>{current.room}</p>}
             <p>
-              {current.ref} · {current.destination}
+              {current.ref}, {current.destination}
             </p>
             <p>
-              {dateLabel(current.start)} → {dateLabel(current.end)} · {nightsFor(current)} night(s)
+              {dateLabel(current.start)} to {dateLabel(current.end)}, {nightsFor(current)} night(s)
             </p>
             <p>
-              {current.category} · {current.guests} guest(s) · {current.rooms} room(s) · within{' '}
+              {current.category}, {current.guests} guest(s), {current.rooms} room(s), within{' '}
               {current.distance} km
             </p>
-            {current.options.length > 0 && <p>{current.options.join(' · ')}</p>}
-            {current.guestName && <p>Guest · {current.guestName}</p>}
-            {current.provider && <p>Guest total · {money(priceFor(current))}</p>}
+            {current.options.length > 0 && <p>{current.options.join(', ')}</p>}
+            {current.guestName && <p>Guest: {current.guestName}</p>}
+            {current.provider && <p>Guest total: {money(priceFor(current))}</p>}
             {current.deadline && (
-              <p>Response deadline · {new Date(current.deadline).toLocaleString('en-ZA')}</p>
+              <p>
+                {current.status === 'Awaiting provider' ? 'Response deadline' : 'Guest must confirm by'}:{' '}
+                {new Date(current.deadline).toLocaleString('en-ZA')}
+              </p>
             )}
             {!admin && current.status === 'Awaiting provider' && current.provider && (
               <>
@@ -550,117 +547,86 @@ export function Operations({
       break
     case 'properties':
       content = admin ? (
-        recordTable(propertyList, 'Registered properties')
+        recordTable(propertyRows, 'Registered properties')
       ) : (
         <>
           <div className="toolbar">
-            <button
-              className="primary"
-              onClick={() => {
-                setStep(0)
-                navigate('register')
-              }}
-            >
+            <button className="primary" onClick={() => openPropertyForm()}>
               Add property
             </button>
           </div>
           <div className="grid three">
-            {propertyList.map(item => (
-              <article className="panel details" key={item.id}>
-                {stays.find(stay => stay.name === item.name) && (
-                  <img src={stays.find(stay => stay.name === item.name)!.image} alt="" />
-                )}
+            {propertyRows.map((row, i) => (
+              <article className="panel details" key={row.id}>
+                <Photo src={properties[i].image} alt="" />
                 <div>
-                  <Badge>{item.status}</Badge>
-                  <h3>{item.name}</h3>
-                  <p>{item.detail}</p>
-                  <button className="outline" onClick={() => setSelected(item)}>
+                  <StatusText status={row.status} />
+                  <h3>{row.name}</h3>
+                  <p>{row.detail}</p>
+                  {properties[i].note && <p>Ntlo asked: {properties[i].note}</p>}
+                  <button className="outline" onClick={() => setSelected(row)}>
                     Manage property
                   </button>
                 </div>
               </article>
             ))}
           </div>
+          {!properties.length && <Empty>Add your first property to start taking bookings.</Empty>}
         </>
       )
       break
-    case 'register': {
-      const steps = [
-        ['name', 'Property information', 'Property name'],
-        ['city', 'Location', 'Town or city'],
-        ['rooms', 'Rooms', 'Number of rooms'],
-        ['facilities', 'Facilities', 'Facilities and amenities'],
-        ['photos', 'Photographs', 'Photograph filenames'],
-        ['documents', 'Documents', 'Document filenames'],
-      ] as const
-      const stage = steps[step]
+    case 'register':
       content = (
         <form
-          className="panel form-stack feature"
-          onSubmit={e => {
-            e.preventDefault()
-            if (stage) {
-              if (registration[stage[0]].trim()) setStep(step + 1)
-              return
-            }
-            const name = registration.name.trim()
-            if (propertyNames.some(other => other.toLowerCase() === name.toLowerCase())) {
-              setStep(0)
-              setFeedback('A property called ' + name + ' is already registered. Use a different name.')
-              return
-            }
-            const item = {
-              id: 'PR-' + crypto.randomUUID().slice(0, 6),
-              owner: account?.id,
-              name,
-              detail: registration.city.trim() + ' · ' + registration.rooms + ' rooms',
-              status: 'Pending',
-            }
-            setProperties(items => [...items, item])
-            setRegistration({ name: '', city: '', rooms: '', facilities: '', photos: '', documents: '' })
-            navigate('properties')
-            setFeedback('Property submitted for review.')
-          }}
+          className="panel form-stack feature requirements-fields"
+          onSubmit={propertyForm}
+          key={editing?.id ?? 'new'}
         >
-          <Badge>
-            Step {step + 1} of {steps.length + 1}
-          </Badge>
-          <h2>{stage?.[1] ?? 'Review'}</h2>
-          {stage ? (
-            <label key={stage[0]}>
-              {stage[2]}
-              <input
-                required
-                type={stage[0] === 'rooms' ? 'number' : 'text'}
-                min={1}
-                value={registration[stage[0]]}
-                onChange={e => setRegistration({ ...registration, [stage[0]]: e.target.value })}
-              />
-            </label>
-          ) : (
-            <dl>
-              {steps.map(([key, , label]) => (
-                <div key={key}>
-                  <dt>{label}</dt>
-                  <dd>{registration[key]}</dd>
-                </div>
+          <label>
+            Property name
+            <input name="name" required minLength={2} maxLength={100} defaultValue={editing?.name} />
+          </label>
+          <PlaceField value={town} onChange={setTown} label="Location" />
+          <label>
+            Property type
+            <select name="type" defaultValue={editing?.type}>
+              {propertyTypes.map(type => (
+                <option key={type}>{type}</option>
               ))}
-            </dl>
-          )}
+            </select>
+          </label>
+          <label>
+            Description
+            <textarea name="description" maxLength={1000} defaultValue={editing?.description} />
+          </label>
+          <fieldset>
+            <legend>Facilities</legend>
+            <div className="checks">
+              {amenities.map(option => (
+                <label key={option}>
+                  <input
+                    type="checkbox"
+                    name="features"
+                    value={option}
+                    defaultChecked={editing?.features.includes(option)}
+                  />{' '}
+                  {option}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <p>Ntlo reviews every property before guests can request it.</p>
           <div className="actions">
-            <button
-              type="button"
-              className="outline"
-              onClick={() => (step ? setStep(step - 1) : navigate('properties'))}
-            >
+            <button type="button" className="outline" onClick={() => navigate('properties')}>
               Back
             </button>
-            <button className="primary">{stage ? 'Continue' : 'Submit property'}</button>
+            <button className="primary" disabled={saving}>
+              {saving ? 'Submitting…' : editing ? 'Send for review' : 'Submit property'}
+            </button>
           </div>
         </form>
       )
       break
-    }
     case 'rooms':
     case 'pricing':
       content = admin ? (
@@ -668,7 +634,8 @@ export function Operations({
           rooms.map(room => ({
             id: room.id,
             name: room.property,
-            detail: room.name + ' · ' + money(room.minimum) + ' to ' + money(room.maximum),
+            detail: room.name + ', ' + roomsLabel(room.count) + ', ' + room.category,
+            amount: room.rate,
             status: 'Configured',
           })),
           'Property room pricing',
@@ -682,15 +649,7 @@ export function Operations({
                 className="primary"
                 onClick={() => {
                   setFeedback('')
-                  setEdit({
-                    id: '',
-                    name: '',
-                    property,
-                    category: 'Comfort',
-                    capacity: 2,
-                    minimum: 900,
-                    maximum: 1200,
-                  })
+                  setEdit(newRoom)
                 }}
               >
                 Add room
@@ -698,10 +657,10 @@ export function Operations({
             )}
           </div>
           {page === 'pricing' && (
-            <p>Ntlo uses the approved minimum and maximum when pricing eligible rooms.</p>
+            <p>Guests pay the nightly rate. Keep it between your minimum and maximum.</p>
           )}
           {edit && (
-            <form className="panel form-stack" onSubmit={roomForm} key={edit.id}>
+            <form className="panel form-stack" onSubmit={roomForm} key={edit.id ?? 'new'}>
               <h2>{edit.id ? 'Edit ' + edit.name : 'Add room'}</h2>
               <div className="grid two">
                 <label>
@@ -717,8 +676,23 @@ export function Operations({
                   </select>
                 </label>
                 <label>
-                  Guest capacity
-                  <input type="number" min={1} name="capacity" required defaultValue={edit.capacity} />
+                  Guests per room
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    name="capacity"
+                    required
+                    defaultValue={edit.capacity}
+                  />
+                </label>
+                <label>
+                  Number of these rooms
+                  <input type="number" min={1} max={500} name="count" required defaultValue={edit.count} />
+                </label>
+                <label>
+                  Nightly rate (ZAR)
+                  <input type="number" min={1} name="rate" required defaultValue={edit.rate} />
                 </label>
                 <label>
                   Minimum price (ZAR)
@@ -730,7 +704,9 @@ export function Operations({
                 </label>
               </div>
               <div className="actions">
-                <button className="primary">Save room</button>
+                <button className="primary" disabled={saving}>
+                  {saving ? 'Saving…' : 'Save room'}
+                </button>
                 <button
                   className="outline"
                   type="button"
@@ -745,12 +721,14 @@ export function Operations({
             </form>
           )}
           <div className="grid three">
-            {scopedRooms.map(room => (
+            {property?.rooms.map(room => (
               <article className="panel" key={room.id}>
-                <Badge>{room.category}</Badge>
                 <h3>{room.name}</h3>
                 <p>
-                  {room.capacity} guests · {money(room.minimum)}–{money(room.maximum)}
+                  {room.category}, {roomsLabel(room.count)}, {room.capacity} guests each
+                </p>
+                <p>
+                  <b>{money(room.rate)}</b> a night, allowed {money(room.minimum)} to {money(room.maximum)}
                 </p>
                 <button
                   className="outline"
@@ -764,13 +742,15 @@ export function Operations({
               </article>
             ))}
           </div>
-          {!scopedRooms.length && <Empty>No rooms for this property yet.</Empty>}
+          {!property?.rooms.length && <Empty>No rooms for this property yet.</Empty>}
         </>
       )
       break
     case 'calendar': {
       const [year, monthNumber] = month.split('-').map(Number)
       const days = new Date(year, monthNumber, 0).getDate()
+      const cellRoom = property?.rooms.find(room => room.id === cell?.roomId)
+      const cellBlocked = Boolean(cell && cellRoom?.blocked.includes(cell.date))
       const move = (delta: number) =>
         setMonth(localDate(new Date(year, monthNumber - 1 + delta, 1)).slice(0, 7))
       content = (
@@ -794,9 +774,10 @@ export function Operations({
           </div>
           <p className="legend">
             <span>○ Available</span>
+            <span>1/2 Rooms booked</span>
             <span>× Blocked</span>
           </p>
-          {scopedRooms.length ? (
+          {property?.rooms.length ? (
             <div className="calendar-scroll">
               <table>
                 <thead>
@@ -808,26 +789,27 @@ export function Operations({
                   </tr>
                 </thead>
                 <tbody>
-                  {scopedRooms.map(room => (
+                  {property.rooms.map(room => (
                     <tr key={room.id}>
                       <th>{room.name}</th>
                       {Array.from({ length: days }, (_, i) => {
-                        const date = month + '-' + String(i + 1).padStart(2, '0'),
-                          key = room.id + ':' + date
+                        const date = month + '-' + String(i + 1).padStart(2, '0')
+                        const blocked = room.blocked.includes(date)
+                        const taken = room.taken[date] ?? 0
+                        const state = blocked
+                          ? 'blocked'
+                          : taken
+                            ? taken + ' of ' + room.count + ' booked'
+                            : 'available'
                         return (
-                          <td key={key}>
+                          <td key={date}>
                             <button
-                              className={blocks[key] ? 'blocked' : ''}
-                              aria-label={
-                                room.name +
-                                ' ' +
-                                dateLabel(date) +
-                                ' ' +
-                                (blocks[key] ? 'blocked' : 'available')
-                              }
-                              onClick={() => setCell({ key, name: room.name, date })}
+                              className={blocked ? 'blocked' : taken ? 'taken' : ''}
+                              disabled={date < today}
+                              aria-label={room.name + ' ' + dateLabel(date) + ' ' + state}
+                              onClick={() => setCell({ roomId: room.id, date })}
                             >
-                              {blocks[key] ? '×' : '○'}
+                              {blocked ? '×' : taken ? taken + '/' + room.count : '○'}
                             </button>
                           </td>
                         )
@@ -840,20 +822,36 @@ export function Operations({
           ) : (
             <Empty>No rooms to show on the calendar.</Empty>
           )}
-          {cell && (
+          {cellRoom && cell && (
             <div className="toolbar calendar-action">
               <b>
-                {cell.name} · {dateLabel(cell.date)}
+                {cellRoom.name}, {dateLabel(cell.date)}
               </b>
               <button
                 className="primary"
-                onClick={() => setBlocks({ ...blocks, [cell.key]: !blocks[cell.key] })}
+                disabled={saving}
+                onClick={() =>
+                  void run(
+                    () => setBlock(property.id, cellRoom.id, cell.date, !cellBlocked),
+                    cellRoom.name +
+                      ' is ' +
+                      (cellBlocked ? 'open' : 'closed') +
+                      ' on ' +
+                      dateLabel(cell.date) +
+                      '.',
+                  )
+                }
               >
-                {blocks[cell.key] ? 'Make available' : 'Block date'}
+                {cellBlocked ? 'Make available' : 'Block date'}
               </button>
               <button className="outline" onClick={() => setCell(undefined)}>
                 Close
               </button>
+              {!cellBlocked && (
+                <small>
+                  Blocking closes all {roomsLabel(cellRoom.count)} to new requests. Accepted stays are kept.
+                </small>
+              )}
             </div>
           )}
         </section>
@@ -927,7 +925,6 @@ export function Operations({
           </label>
           <div className="actions">
             <button className="primary">Save settings</button>
-            <Theme dark={dark} toggle={toggle} />
           </div>
         </form>
       )
@@ -937,7 +934,7 @@ export function Operations({
         page in notLive ? (
           <Empty>{notLive[page]}</Empty>
         ) : (
-          recordTable(page === 'audit' ? audit : page === 'bookings' ? bookedRows : [], title)
+          recordTable(page === 'audit' ? auditRows : page === 'bookings' ? bookedRows : [], title)
         )
   }
   // Rooms, pricing and the calendar all belong to a property, so a new provider registers one first.
@@ -945,24 +942,19 @@ export function Operations({
     content = (
       <Empty>
         <p>Register a property to add rooms, prices and availability.</p>
-        <button
-          className="primary"
-          onClick={() => {
-            setStep(0)
-            navigate('register')
-          }}
-        >
+        <button className="primary" onClick={() => openPropertyForm()}>
           Add property
         </button>
       </Empty>
     )
+  // Everything above comes from the API: hold back pages about properties until they have loaded.
+  const aboutProperties = !['requests', 'request', 'matching', 'bookings', 'earnings', 'settings'].includes(
+    page,
+  )
+  if (!loaded && aboutProperties) content = <p role="status">Loading properties…</p>
   const canVerify =
     admin &&
-    (page === 'verification' || page === 'overview') &&
-    selected &&
-    propertyList.some(item => item.id === selected.id) &&
-    selected.status !== 'Verified' &&
-    selected.status !== 'Rejected'
+    (selectedProperty?.status === 'Pending' || selectedProperty?.status === 'More information requested')
   return (
     <div className="workspace">
       <aside className={'sidebar ' + (drawer ? 'open' : '')}>
@@ -981,7 +973,7 @@ export function Operations({
         </nav>
         {switchRole && (
           <button className="plain" onClick={switchRole}>
-            Guest home <ArrowRight size={16} />
+            Guest home
           </button>
         )}
       </aside>
@@ -997,7 +989,6 @@ export function Operations({
           </button>
           <span>{account ? 'Signed in as ' + account.name : 'Preview mode'}</span>
           <div className="actions">
-            <Theme dark={dark} toggle={toggle} />
             <button
               className="icon-button"
               aria-label="Notifications"
@@ -1035,6 +1026,11 @@ export function Operations({
               {feedback}
             </p>
           )}
+          {error && aboutProperties && (
+            <p className="error" role="status">
+              {error}
+            </p>
+          )}
           {['overview', 'requests', 'request', 'matching', 'bookings', 'earnings', 'analytics'].includes(
             page,
           ) ? (
@@ -1053,7 +1049,7 @@ export function Operations({
             <section className="panel form-stack detail-panel" aria-label="Record details">
               <div className="section-head">
                 <div>
-                  <Badge>{selected.status}</Badge>
+                  <StatusText status={selectedProperty?.status ?? selected.status} />
                   <h2>{selected.name}</h2>
                 </div>
                 <button
@@ -1067,8 +1063,35 @@ export function Operations({
                 </button>
               </div>
               <p>
-                {selected.id} · {selected.detail}
+                {selected.id}, {selected.detail}
               </p>
+              {selectedProperty && (
+                <>
+                  {selectedProperty.description && <p>{selectedProperty.description}</p>}
+                  <p>
+                    {selectedProperty.features.length
+                      ? 'Facilities: ' + selectedProperty.features.join(', ')
+                      : 'No facilities listed.'}
+                  </p>
+                  {selectedProperty.rooms.map(room => (
+                    <p key={room.id}>
+                      {room.name}: {roomsLabel(room.count)}, {room.category}, {money(room.rate)} a night
+                    </p>
+                  ))}
+                  {!selectedProperty.rooms.length && (
+                    <p>No rooms yet. Guests can’t be matched until it has at least one.</p>
+                  )}
+                  {selectedProperty.note && <p>Review note: {selectedProperty.note}</p>}
+                  {!admin &&
+                    ['Pending', 'Rejected', 'More information requested'].includes(
+                      selectedProperty.status,
+                    ) && (
+                      <button className="outline" onClick={() => openPropertyForm(selectedProperty)}>
+                        Edit details
+                      </button>
+                    )}
+                </>
+              )}
               {selected.amount !== undefined && <p>{money(selected.amount)}</p>}
               {canVerify && (
                 <>
@@ -1078,13 +1101,17 @@ export function Operations({
                     <textarea value={reason} onChange={e => setReason(e.target.value)} />
                   </label>
                   <div className="actions">
-                    <button className="primary" onClick={() => decide('Verified')}>
+                    <button className="primary" disabled={saving} onClick={() => void review('Verified')}>
                       Approve
                     </button>
-                    <button className="outline" onClick={() => decide('Rejected')}>
+                    <button className="outline" disabled={saving} onClick={() => void review('Rejected')}>
                       Reject
                     </button>
-                    <button className="outline" onClick={() => decide('More information requested')}>
+                    <button
+                      className="outline"
+                      disabled={saving}
+                      onClick={() => void review('More information requested')}
+                    >
                       Request information
                     </button>
                   </div>
