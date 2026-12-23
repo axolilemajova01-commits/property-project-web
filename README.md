@@ -20,11 +20,11 @@ Open http://localhost:5173. Run `npm run build` to type-check and build the stat
 Sample accounts use the development password `ntlo-demo-2026` (see the ntlo-api README).
 
 1. As a **guest**, type a town such as Pretoria or Sandton, pick it from the suggestions, and choose future dates. The requirements page previews which verified properties match before you sign up. Keep Comfort and the default 10 km range, then select **Request a stay**.
-2. Log in as `olive@example.test` and open the incoming request in the Property workspace. Decline to see the request move to the next provider, or accept to hold space. An unanswered offer expires after five minutes.
-3. Back as the guest, review the accepted property and total, then confirm the booking within a day, before the rooms are released. If the first offer was accepted, you can also request a same-price alternate before confirming.
+2. Log in as `olive@example.test` and open the incoming request in the Property workspace. Decline to see the request move to the next provider, or accept to give the guest a room. The **Availability Calendar** shows who is in each room, and lets you move a guest or close a room. An unanswered offer expires after five minutes.
+3. Back as the guest, review the accepted property and total, then confirm the booking within a day, before the rooms are released. The room number appears once you confirm. If the first offer was accepted, you can also request a same-price alternate before confirming.
 4. Log in as `admin@example.test` and open **Matching Monitor** to see the full request history. Confirmed requests appear in **Bookings**.
 
-5. To list a new property, sign up as a provider, submit it, and add its rooms. It takes requests once the admin approves it in the **Verification Queue**.
+5. To list a new property, sign up as a provider, submit it, and add its room types and room numbers. It takes requests once the admin approves it in the **Verification Queue**.
 
 The app needs the `/bookings` and `/properties` routes in ntlo-api. The web app refreshes booking state every three seconds. Use separate browser profiles or devices for the guest and provider so their sessions stay independent. Properties, rooms, prices and blocked dates are saved in the API. Photo uploads aren't available yet. No payment is taken.
 

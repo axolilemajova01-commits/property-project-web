@@ -16,7 +16,7 @@ import {
   UserRound,
   Users,
 } from 'lucide-react'
-import { addDays, amenities, categories, dateLabel, localDate, money, type Stay } from './data'
+import { addDays, amenities, categories, dateLabel, localDate, money, numbersLabel, type Stay } from './data'
 import { connectRealtime, loadStays } from './services'
 import {
   distanceKm,
@@ -766,6 +766,7 @@ export function Guest({
                   <Photo src={trip.stay.image} alt={trip.stay.name} />
                   <div>
                     <h2>{trip.stay.name}</h2>
+                    {trip.roomNumbers && <h3>{numbersLabel(trip.roomNumbers)}</h3>}
                     <p>{trip.stay.city}, South Africa</p>
                     <p>
                       {dateLabel(trip.start)} to {dateLabel(trip.end)}
@@ -854,6 +855,7 @@ export function Guest({
                   <p>
                     {item.stay.city}, {dateLabel(item.start)} to {dateLabel(item.end)}
                   </p>
+                  {item.roomNumbers && <p>{numbersLabel(item.roomNumbers)}</p>}
                   <small>{item.ref}</small>
                 </div>
                 <button className="outline" onClick={() => go('trip/' + item.ref)}>
@@ -888,7 +890,7 @@ export function Guest({
               <span>
                 <b>{item.status}</b>
                 <small>
-                  {item.destination}, {item.ref}
+                  {item.destination}, {item.ref}. {item.history.at(-1)?.message}
                 </small>
               </span>
               <ArrowRight size={17} />

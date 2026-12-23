@@ -13,13 +13,13 @@ import {
   Users,
   Wallet,
   BedDouble,
-  ChevronLeft,
-  ChevronRight,
 } from 'lucide-react'
-import { amenities, categories, dateLabel, localDate, money } from './data'
+import { amenities, categories, dateLabel, localDate, money, numbersLabel } from './data'
 import { propertyTypes, type ManagedProperty, type PropertyRoom } from './shared'
 import { useProperties, type Decision } from './features/properties/properties'
 import { PlaceField } from './PlaceField'
+import { AssignedRooms, isFree, RoomCalendar, RoomNumbersField, RoomsTonight } from './Rooms'
+import type { RoomActions } from './Rooms'
 import { nightsFor, priceFor, type StayRequest } from './features/dispatch/model'
 import type { BookingAction } from './features/dispatch/bookings'
 import { RequestHistory } from './features/dispatch/RequestHistory'
@@ -35,12 +35,11 @@ export type RecordItem = {
   /** Set when the row is a property. */
   propertyId?: string
 }
-/** An empty form for a new room. */
+/** An empty form for a new room type. */
 const newRoom = {
   name: '',
   category: 'Comfort',
   capacity: 2,
-  count: 1,
   rate: 950,
   minimum: 900,
   maximum: 1200,
@@ -118,10 +117,8 @@ export function Operations({
 }) {
   const admin = role === 'admin'
   const pages = admin ? adminPages : propertyPages
-  const { properties, audit, loaded, error, saveProperty, saveRoom, setBlock, decide } = useProperties(
-    account?.id,
-    admin,
-  )
+  const { properties, audit, loaded, error, saveProperty, saveRoom, setBlock, moveStay, refresh, decide } =
+    useProperties(account?.id, admin)
   const [settings, setSettings] = useStored('ntlo-' + role + '-settings', { notifications: true })
   const displayName = account?.name ?? (admin ? 'Administration' : 'Property workspace')
   const [drawer, setDrawer] = useState(false)
@@ -138,6 +135,7 @@ export function Operations({
     setResponseError('')
     try {
       await dispatch({ type, ref: request.ref, provider: request.provider.name })
+      refresh()
     } catch (error) {
       setResponseError(error instanceof Error ? error.message : 'Could not respond to the request.')
     } finally {
@@ -145,11 +143,9 @@ export function Operations({
     }
   }
   const [feedback, setFeedback] = useState('')
-  const [month, setMonth] = useState(() => localDate().slice(0, 7))
   const [picked, setPicked] = useState('')
   // Fall back to the first property this account can see, e.g. after registering one.
   const property = properties.find(item => item.id === picked) ?? properties[0]
-  const [cell, setCell] = useState<{ roomId: string; date: string }>()
   // The property being changed on the registration form; none when registering a new one.
   const [editing, setEditing] = useState<ManagedProperty>()
   const [town, setTown] = useState('')
@@ -170,6 +166,22 @@ export function Operations({
       setSaving(false)
     }
   }
+  const roomActions: RoomActions = {
+    saving,
+    move: (item, ref, from, to) =>
+      run(
+        () => moveStay(item.id, ref, from.id, to.id),
+        'Guest moved from room ' + from.number + ' to room ' + to.number + '.',
+      ),
+    setClosed: (item, room, units, from, to, closed) =>
+      run(
+        () => setBlock(item.id, room.id, { unitIds: units.map(unit => unit.id), from, to, blocked: closed }),
+        numbersLabel(units.map(unit => unit.number)) +
+          (closed ? ' closed' : ' open again') +
+          (from === to ? ' on ' + dateLabel(from) : ' from ' + dateLabel(from) + ' to ' + dateLabel(to)) +
+          '.',
+      ),
+  }
   const [period, setPeriod] = useState('6')
   const title =
     page === 'request'
@@ -188,6 +200,7 @@ export function Operations({
     id: item.ref,
     name: item.provider?.name ?? item.destination,
     detail:
+      (item.roomNumbers ? numbersLabel(item.roomNumbers) + ', ' : '') +
       item.category +
       ', ' +
       item.guests +
@@ -212,7 +225,11 @@ export function Operations({
     propertyId: item.id,
     name: item.name,
     detail:
-      item.city + ', ' + item.type + ', ' + roomsLabel(item.rooms.reduce((sum, room) => sum + room.count, 0)),
+      item.city +
+      ', ' +
+      item.type +
+      ', ' +
+      roomsLabel(item.rooms.reduce((sum, room) => sum + room.units.length, 0)),
     status: item.status,
   }))
   const selectedProperty = properties.find(item => item.id === selected?.propertyId)
@@ -247,14 +264,10 @@ export function Operations({
         ['Confirmed booking value', money(bookingValue)],
       ]
     : [
-        ['Total rooms', rooms.reduce((sum, room) => sum + room.count, 0)],
+        ['Total rooms', rooms.reduce((sum, room) => sum + room.units.length, 0)],
         [
-          'Available rooms today',
-          rooms.reduce(
-            (sum, room) =>
-              sum + (room.blocked.includes(today) ? 0 : Math.max(0, room.count - (room.taken[today] ?? 0))),
-            0,
-          ),
+          'Rooms free tonight',
+          rooms.reduce((sum, room) => sum + room.units.filter(unit => isFree(unit, today)).length, 0),
         ],
         ['Active bookings', upcomingRows.length],
         ['Pending requests', pending],
@@ -387,16 +400,18 @@ export function Operations({
     if (!edit || !property) return
     const values = new FormData(event.currentTarget)
     const number = (name: string) => Number(values.get(name))
+    const ids = values.getAll('unitId').map(String)
+    const numbers = values.getAll('number').map(value => String(value).trim())
     const input = {
       name: String(values.get('name')).trim(),
       category: String(values.get('category')),
       capacity: number('capacity'),
-      count: number('count'),
+      units: numbers.map((number, i) => ({ id: ids[i] || undefined, number })),
       rate: number('rate'),
       minimum: number('minimum'),
       maximum: number('maximum'),
     }
-    if (await run(() => saveRoom(property.id, input, edit.id), 'Room saved.')) setEdit(undefined)
+    if (await run(() => saveRoom(property.id, input, edit.id), 'Room type saved.')) setEdit(undefined)
   }
   async function propertyForm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -430,7 +445,7 @@ export function Operations({
         onChange={e => {
           setPicked(e.target.value)
           setEdit(undefined)
-          setCell(undefined)
+          setFeedback('')
         }}
       >
         {properties.map(item => (
@@ -464,6 +479,7 @@ export function Operations({
                 'Incoming stay requests',
                 false,
               )}
+          {!admin && <RoomsTonight properties={properties} />}
           {admin
             ? recordTable(verification, 'Verification queue', false)
             : recordTable(upcomingRows, 'Upcoming stays', false)}
@@ -493,6 +509,11 @@ export function Operations({
             <StatusText status={current.status} />
             <h2>{current.provider?.name ?? current.destination}</h2>
             {current.room && <p>{current.room}</p>}
+            {admin
+              ? current.roomNumbers && <p>{numbersLabel(current.roomNumbers)}</p>
+              : (current.status === 'Accepted' || current.status === 'Confirmed') && (
+                  <AssignedRooms properties={properties} reference={current.ref} actions={roomActions} />
+                )}
             <p>
               {current.ref}, {current.destination}
             </p>
@@ -514,7 +535,10 @@ export function Operations({
             )}
             {!admin && current.status === 'Awaiting provider' && current.provider && (
               <>
-                <p>This request is waiting for your response.</p>
+                <p>
+                  This request is waiting for your response. When you accept, Ntlo picks a free room. You can
+                  change it afterwards.
+                </p>
                 <div className="actions">
                   <button
                     className="primary"
@@ -634,7 +658,8 @@ export function Operations({
           rooms.map(room => ({
             id: room.id,
             name: room.property,
-            detail: room.name + ', ' + roomsLabel(room.count) + ', ' + room.category,
+            detail:
+              room.name + ', ' + numbersLabel(room.units.map(unit => unit.number)) + ', ' + room.category,
             amount: room.rate,
             status: 'Configured',
           })),
@@ -652,7 +677,7 @@ export function Operations({
                   setEdit(newRoom)
                 }}
               >
-                Add room
+                Add room type
               </button>
             )}
           </div>
@@ -661,11 +686,11 @@ export function Operations({
           )}
           {edit && (
             <form className="panel form-stack" onSubmit={roomForm} key={edit.id ?? 'new'}>
-              <h2>{edit.id ? 'Edit ' + edit.name : 'Add room'}</h2>
+              <h2>{edit.id ? 'Edit ' + edit.name : 'Add room type'}</h2>
               <div className="grid two">
                 <label>
-                  Room name
-                  <input name="name" required defaultValue={edit.name} />
+                  Room type
+                  <input name="name" required placeholder="Garden Suite" defaultValue={edit.name} />
                 </label>
                 <label>
                   Category
@@ -687,10 +712,6 @@ export function Operations({
                   />
                 </label>
                 <label>
-                  Number of these rooms
-                  <input type="number" min={1} max={500} name="count" required defaultValue={edit.count} />
-                </label>
-                <label>
                   Nightly rate (ZAR)
                   <input type="number" min={1} name="rate" required defaultValue={edit.rate} />
                 </label>
@@ -703,9 +724,15 @@ export function Operations({
                   <input type="number" min={1} name="maximum" required defaultValue={edit.maximum} />
                 </label>
               </div>
+              {property && (
+                <RoomNumbersField
+                  property={property}
+                  room={property.rooms.find(room => room.id === edit.id)}
+                />
+              )}
               <div className="actions">
                 <button className="primary" disabled={saving}>
-                  {saving ? 'Saving…' : 'Save room'}
+                  {saving ? 'Saving…' : 'Save'}
                 </button>
                 <button
                   className="outline"
@@ -725,8 +752,9 @@ export function Operations({
               <article className="panel" key={room.id}>
                 <h3>{room.name}</h3>
                 <p>
-                  {room.category}, {roomsLabel(room.count)}, {room.capacity} guests each
+                  {room.category}, {room.capacity} guests each
                 </p>
+                <p>{numbersLabel(room.units.map(unit => unit.number))}</p>
                 <p>
                   <b>{money(room.rate)}</b> a night, allowed {money(room.minimum)} to {money(room.maximum)}
                 </p>
@@ -737,7 +765,7 @@ export function Operations({
                     setEdit(room)
                   }}
                 >
-                  {page === 'pricing' ? 'Edit pricing' : 'Edit room'}
+                  {page === 'pricing' ? 'Edit pricing' : 'Edit rooms'}
                 </button>
               </article>
             ))}
@@ -746,118 +774,28 @@ export function Operations({
         </>
       )
       break
-    case 'calendar': {
-      const [year, monthNumber] = month.split('-').map(Number)
-      const days = new Date(year, monthNumber, 0).getDate()
-      const cellRoom = property?.rooms.find(room => room.id === cell?.roomId)
-      const cellBlocked = Boolean(cell && cellRoom?.blocked.includes(cell.date))
-      const move = (delta: number) =>
-        setMonth(localDate(new Date(year, monthNumber - 1 + delta, 1)).slice(0, 7))
+    case 'calendar':
       content = (
-        <section className="panel">
-          <div className="toolbar">
-            {roomSelector}
-            <div className="month-nav">
-              <button className="icon-button" aria-label="Previous month" onClick={() => move(-1)}>
-                <ChevronLeft size={18} />
-              </button>
-              <strong aria-live="polite">
-                {new Date(year, monthNumber - 1, 1).toLocaleDateString('en-ZA', {
-                  month: 'long',
-                  year: 'numeric',
-                })}
-              </strong>
-              <button className="icon-button" aria-label="Next month" onClick={() => move(1)}>
-                <ChevronRight size={18} />
-              </button>
-            </div>
-          </div>
-          <p className="legend">
-            <span>○ Available</span>
-            <span>1/2 Rooms booked</span>
-            <span>× Blocked</span>
-          </p>
+        <section className="panel room-calendar">
           {property?.rooms.length ? (
-            <div className="calendar-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th>Room</th>
-                    {Array.from({ length: days }, (_, i) => (
-                      <th key={i}>{i + 1}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {property.rooms.map(room => (
-                    <tr key={room.id}>
-                      <th>{room.name}</th>
-                      {Array.from({ length: days }, (_, i) => {
-                        const date = month + '-' + String(i + 1).padStart(2, '0')
-                        const blocked = room.blocked.includes(date)
-                        const taken = room.taken[date] ?? 0
-                        const state = blocked
-                          ? 'blocked'
-                          : taken
-                            ? taken + ' of ' + room.count + ' booked'
-                            : 'available'
-                        return (
-                          <td key={date}>
-                            <button
-                              className={blocked ? 'blocked' : taken ? 'taken' : ''}
-                              disabled={date < today}
-                              aria-label={room.name + ' ' + dateLabel(date) + ' ' + state}
-                              onClick={() => setCell({ roomId: room.id, date })}
-                            >
-                              {blocked ? '×' : taken ? taken + '/' + room.count : '○'}
-                            </button>
-                          </td>
-                        )
-                      })}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <RoomCalendar
+              key={property.id}
+              property={property}
+              picker={roomSelector}
+              actions={roomActions}
+              feedback={feedback}
+              clearFeedback={() => setFeedback('')}
+              openRequest={ref => navigate('request/' + ref)}
+            />
           ) : (
-            <Empty>No rooms to show on the calendar.</Empty>
-          )}
-          {cellRoom && cell && (
-            <div className="toolbar calendar-action">
-              <b>
-                {cellRoom.name}, {dateLabel(cell.date)}
-              </b>
-              <button
-                className="primary"
-                disabled={saving}
-                onClick={() =>
-                  void run(
-                    () => setBlock(property.id, cellRoom.id, cell.date, !cellBlocked),
-                    cellRoom.name +
-                      ' is ' +
-                      (cellBlocked ? 'open' : 'closed') +
-                      ' on ' +
-                      dateLabel(cell.date) +
-                      '.',
-                  )
-                }
-              >
-                {cellBlocked ? 'Make available' : 'Block date'}
-              </button>
-              <button className="outline" onClick={() => setCell(undefined)}>
-                Close
-              </button>
-              {!cellBlocked && (
-                <small>
-                  Blocking closes all {roomsLabel(cellRoom.count)} to new requests. Accepted stays are kept.
-                </small>
-              )}
-            </div>
+            <>
+              <div className="toolbar">{roomSelector}</div>
+              <Empty>Add a room type first, on the Rooms page.</Empty>
+            </>
           )}
         </section>
       )
       break
-    }
     case 'earnings':
       content = (
         <>
@@ -1021,7 +959,7 @@ export function Operations({
                 : undefined
             }
           />
-          {feedback && !selected && (
+          {feedback && !selected && page !== 'calendar' && (
             <p role="status" className="feedback">
               {feedback}
             </p>
@@ -1075,7 +1013,8 @@ export function Operations({
                   </p>
                   {selectedProperty.rooms.map(room => (
                     <p key={room.id}>
-                      {room.name}: {roomsLabel(room.count)}, {room.category}, {money(room.rate)} a night
+                      {room.name}: {numbersLabel(room.units.map(unit => unit.number))}, {room.category},{' '}
+                      {money(room.rate)} a night
                     </p>
                   ))}
                   {!selectedProperty.rooms.length && (

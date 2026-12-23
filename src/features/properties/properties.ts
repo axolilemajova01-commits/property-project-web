@@ -2,7 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import type { AuditEntry, ManagedProperty, PropertyRoom } from '../../shared'
 
 export type PropertyInput = Pick<ManagedProperty, 'name' | 'city' | 'type' | 'description' | 'features'>
-export type RoomInput = Omit<PropertyRoom, 'id' | 'blocked' | 'taken'>
+export type RoomInput = Omit<PropertyRoom, 'id' | 'units'> & {
+  /** Every room of the type. New rooms have no id; a room left out is removed. */
+  units: { id?: string; number: string }[]
+}
 export type Decision = 'Verified' | 'Rejected' | 'More information requested'
 
 const base = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
@@ -83,18 +86,29 @@ export function useProperties(accountId: string | undefined, admin: boolean) {
     return property
   }, [])
 
+  /** Loads again now, e.g. after accepting a request has filled a room. */
+  const refresh = useCallback(() => setVersion(value => value + 1), [])
+
   const current = state && state.accountId === accountId ? state : undefined
   return {
     properties: current?.properties ?? [],
     audit: current?.audit ?? [],
     loaded: !accountId || Boolean(current),
     error,
+    refresh,
     /** Registers a property, or with an id changes one and sends it back for review. */
     saveProperty: (input: PropertyInput, id?: string) => save(id ? '/' + id : '', id ? 'PUT' : 'POST', input),
     saveRoom: (propertyId: string, input: RoomInput, roomId?: string) =>
       save('/' + propertyId + '/rooms' + (roomId ? '/' + roomId : ''), roomId ? 'PUT' : 'POST', input),
-    setBlock: (propertyId: string, roomId: string, date: string, blocked: boolean) =>
-      save('/' + propertyId + '/rooms/' + roomId + '/blocks', 'PUT', { date, blocked }),
+    /** Closes or reopens rooms of one type, from the first night to the last. */
+    setBlock: (
+      propertyId: string,
+      roomId: string,
+      change: { unitIds: string[]; from: string; to: string; blocked: boolean },
+    ) => save('/' + propertyId + '/rooms/' + roomId + '/blocks', 'PUT', change),
+    /** Moves a guest from one room to another of the same type. */
+    moveStay: (propertyId: string, ref: string, from: string, to: string) =>
+      save('/' + propertyId + '/stays/' + ref + '/room', 'PUT', { from, to }),
     decide: (propertyId: string, status: Decision, reason: string) =>
       save('/' + propertyId + '/decision', 'POST', { status, reason }),
   }
