@@ -1651,6 +1651,148 @@ td .status {
   align-items: flex-start;
   margin: 0;
 }
+/* Photos: managing them, reviewing them, and the guest gallery. */
+.photo-manager {
+  display: grid;
+  gap: var(--space-5);
+}
+.photo-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.photo-tiles li {
+  display: grid;
+  gap: var(--space-1);
+  align-content: start;
+  justify-items: start;
+}
+.photo-tiles img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  margin-bottom: var(--space-2);
+}
+.photo-tiles button:disabled {
+  opacity: 0.35;
+}
+.photo-manager .error p {
+  margin: 0;
+  color: inherit;
+}
+.photo-tiles li > .plain {
+  min-height: var(--control-h);
+}
+.photo-tiles .actions .icon-button:first-child {
+  margin-left: calc(var(--space-3) * -1);
+}
+.photo-tiles b {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-h);
+}
+.photo-tiles .actions {
+  gap: var(--space-2);
+}
+.review-photos {
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: var(--space-4);
+}
+.photo-drop {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-6);
+  border: 1px dashed var(--field-line);
+  background: var(--surface);
+  cursor: pointer;
+}
+.photo-drop:hover,
+.photo-drop.dragging {
+  border-color: var(--text);
+  background: var(--well);
+}
+.photo-drop:focus-within {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+.photo-drop span {
+  display: grid;
+}
+.gallery {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.gallery-main {
+  position: relative;
+}
+.gallery-main img {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+}
+.gallery-steps {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  background: var(--bg);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.gallery ul {
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 2px;
+  overflow-x: auto;
+  list-style: none;
+}
+.gallery li button {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.gallery li img {
+  width: 92px;
+  height: 64px;
+}
+.gallery li [aria-current='true'] {
+  outline: 2px solid var(--text);
+}
+.stay-page {
+  min-width: 0;
+}
+.stay-page > img,
+.stay-page > .photo-empty {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+}
+.stay-page h2 {
+  margin-bottom: var(--space-3);
+  font-size: var(--text-xl);
+}
+.room-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.room-list li {
+  display: grid;
+  gap: var(--space-4);
+  padding-block: var(--space-6);
+  border-top: 1px solid var(--line);
+}
+.room-list li > img {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+}
+
 /* Room numbers in the room form, and moving a guest. */
 .room-numbers p {
   margin: 0 0 var(--space-4);

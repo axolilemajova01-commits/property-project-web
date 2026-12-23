@@ -15,8 +15,9 @@ import {
   BedDouble,
 } from 'lucide-react'
 import { amenities, categories, dateLabel, localDate, money, numbersLabel } from './data'
-import { propertyTypes, type ManagedProperty, type PropertyRoom } from './shared'
+import { photoLimits, propertyTypes, type ManagedProperty, type PropertyRoom } from './shared'
 import { useProperties, type Decision } from './features/properties/properties'
+import { PhotoManager } from './Photos'
 import { PlaceField } from './PlaceField'
 import { AssignedRooms, isFree, RoomCalendar, RoomNumbersField, RoomsTonight } from './Rooms'
 import type { RoomActions } from './Rooms'
@@ -117,8 +118,21 @@ export function Operations({
 }) {
   const admin = role === 'admin'
   const pages = admin ? adminPages : propertyPages
-  const { properties, audit, loaded, error, saveProperty, saveRoom, setBlock, moveStay, refresh, decide } =
-    useProperties(account?.id, admin)
+  const {
+    properties,
+    audit,
+    loaded,
+    error,
+    saveProperty,
+    saveRoom,
+    setBlock,
+    moveStay,
+    addPhoto,
+    orderPhotos,
+    removePhoto,
+    refresh,
+    decide,
+  } = useProperties(account?.id, admin)
   const [settings, setSettings] = useStored('ntlo-' + role + '-settings', { notifications: true })
   const displayName = account?.name ?? (admin ? 'Administration' : 'Property workspace')
   const [drawer, setDrawer] = useState(false)
@@ -186,11 +200,13 @@ export function Operations({
   const title =
     page === 'request'
       ? 'Stay request'
-      : page === 'overview'
-        ? admin
-          ? 'Platform Overview'
-          : 'Property Dashboard'
-        : (pages.find(([id]) => id === page)?.[1] ?? 'Property registration')
+      : page === 'photos'
+        ? 'Photos'
+        : page === 'overview'
+          ? admin
+            ? 'Platform Overview'
+            : 'Property Dashboard'
+          : (pages.find(([id]) => id === page)?.[1] ?? 'Property registration')
   const rooms = properties.flatMap(item => item.rooms.map(room => ({ ...room, property: item.name })))
   const today = localDate()
   const offers = requestsInFlight.filter(item => item.status === 'Awaiting provider')
@@ -423,13 +439,16 @@ export function Operations({
       description: String(values.get('description')).trim(),
       features: values.getAll('features').map(String),
     }
-    const saved = await run(() => saveProperty(input, editing?.id), '')
+    let saved = ''
+    await run(async () => {
+      saved = (await saveProperty(input, editing?.id)).id
+    }, '')
     if (!saved) return
-    navigate('properties')
+    navigate(editing ? 'properties' : 'photos/' + saved)
     setFeedback(
       editing
         ? 'Property sent back for review.'
-        : 'Property submitted for review. Add its rooms so it can take bookings once verified.',
+        : 'Property submitted. Add photos here so Ntlo can review it, then add its rooms.',
     )
   }
   function openPropertyForm(item?: ManagedProperty) {
@@ -582,15 +601,21 @@ export function Operations({
           <div className="grid three">
             {propertyRows.map((row, i) => (
               <article className="panel details" key={row.id}>
-                <Photo src={properties[i].image} alt="" />
+                <Photo src={properties[i].photos[0]?.url ?? ''} alt="" />
                 <div>
                   <StatusText status={row.status} />
                   <h3>{row.name}</h3>
                   <p>{row.detail}</p>
                   {properties[i].note && <p>Ntlo asked: {properties[i].note}</p>}
-                  <button className="outline" onClick={() => setSelected(row)}>
-                    Manage property
-                  </button>
+                  {!properties[i].photos.length && <p>Add at least one photo so Ntlo can approve it.</p>}
+                  <div className="actions">
+                    <button className="outline" onClick={() => navigate('photos/' + properties[i].id)}>
+                      {properties[i].photos.length ? 'Edit photos' : 'Add photos'}
+                    </button>
+                    <button className="outline" onClick={() => setSelected(row)}>
+                      Manage property
+                    </button>
+                  </div>
                 </div>
               </article>
             ))}
@@ -599,6 +624,40 @@ export function Operations({
         </>
       )
       break
+    case 'photos': {
+      const place = properties.find(item => item.id === reference)
+      content = place ? (
+        <>
+          <div className="actions">
+            <button className="plain" onClick={() => navigate('properties')}>
+              Back to My Properties
+            </button>
+          </div>
+          {[undefined, ...place.rooms].map(room => (
+            <PhotoManager
+              key={room?.id ?? 'property'}
+              title={room?.name ?? place.name}
+              help={
+                room
+                  ? 'Show guests this kind of room.'
+                  : 'The building, shared areas and garden. Guests see the main photo first in search.'
+              }
+              photos={(room ?? place).photos}
+              max={room ? photoLimits.perRoom : photoLimits.perProperty}
+              upload={file => addPhoto(place.id, room?.id ?? null, file)}
+              reorder={ids => orderPhotos(place.id, room?.id ?? null, ids)}
+              remove={id => removePhoto(place.id, id)}
+            />
+          ))}
+          {!place.rooms.length && (
+            <p>Once you’ve added room types on the Rooms page, you can add photos of them here.</p>
+          )}
+        </>
+      ) : (
+        <Empty>Property not found.</Empty>
+      )
+      break
+    }
     case 'register':
       content = (
         <form
@@ -767,6 +826,11 @@ export function Operations({
                 >
                   {page === 'pricing' ? 'Edit pricing' : 'Edit rooms'}
                 </button>
+                {page === 'rooms' && (
+                  <button className="plain" onClick={() => navigate('photos/' + property.id)}>
+                    {room.photos.length ? 'Edit photos' : 'Add photos'}
+                  </button>
+                )}
               </article>
             ))}
           </div>
@@ -903,7 +967,11 @@ export function Operations({
         </div>
         <nav aria-label={role + ' navigation'}>
           {pages.map(([id, label, Icon]) => (
-            <button key={id} className={page === id ? 'active' : ''} onClick={() => navigate(id)}>
+            <button
+              key={id}
+              className={page === id || (page === 'photos' && id === 'properties') ? 'active' : ''}
+              onClick={() => navigate(id)}
+            >
               <Icon size={18} />
               {label}
             </button>
@@ -1005,6 +1073,13 @@ export function Operations({
               </p>
               {selectedProperty && (
                 <>
+                  {admin && (
+                    <ReviewPhotos
+                      property={selectedProperty}
+                      saving={saving}
+                      remove={id => void run(() => removePhoto(selectedProperty.id, id), 'Photo removed.')}
+                    />
+                  )}
                   {selectedProperty.description && <p>{selectedProperty.description}</p>}
                   <p>
                     {selectedProperty.features.length
@@ -1034,13 +1109,21 @@ export function Operations({
               {selected.amount !== undefined && <p>{money(selected.amount)}</p>}
               {canVerify && (
                 <>
-                  <p>Review the property information and record your decision.</p>
+                  <p>
+                    {selectedProperty?.photos.length
+                      ? 'Review the photos and property information, then record your decision.'
+                      : 'It can’t be approved until the provider adds a photo.'}
+                  </p>
                   <label>
                     Reason for rejection or request
                     <textarea value={reason} onChange={e => setReason(e.target.value)} />
                   </label>
                   <div className="actions">
-                    <button className="primary" disabled={saving} onClick={() => void review('Verified')}>
+                    <button
+                      className="primary"
+                      disabled={saving || !selectedProperty?.photos.length}
+                      onClick={() => void review('Verified')}
+                    >
                       Approve
                     </button>
                     <button className="outline" disabled={saving} onClick={() => void review('Rejected')}>
@@ -1062,5 +1145,40 @@ export function Operations({
         </div>
       </main>
     </div>
+  )
+}
+
+/** Every photo of a property, for an admin to look over. Each can be removed. */
+function ReviewPhotos({
+  property,
+  saving,
+  remove,
+}: {
+  property: ManagedProperty
+  saving: boolean
+  remove: (photoId: string) => void
+}) {
+  const [removing, setRemoving] = useState('')
+  const all = [
+    ...property.photos.map(photo => ({ ...photo, of: property.name })),
+    ...property.rooms.flatMap(room => room.photos.map(photo => ({ ...photo, of: room.name }))),
+  ]
+  if (!all.length) return <p>No photos yet.</p>
+  return (
+    <ul className="photo-tiles review-photos">
+      {all.map(photo => (
+        <li key={photo.id}>
+          <Photo src={photo.url} alt={photo.of} sizes="240px" />
+          <small>{photo.of}</small>
+          <button
+            className="plain"
+            disabled={saving}
+            onClick={() => (removing === photo.id ? remove(photo.id) : setRemoving(photo.id))}
+          >
+            {removing === photo.id ? 'Yes, remove it' : 'Remove'}
+          </button>
+        </li>
+      ))}
+    </ul>
   )
 }

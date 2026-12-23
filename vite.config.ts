@@ -11,6 +11,7 @@ export default defineConfig({
       '/auth': api,
       '/bookings': api,
       '/properties': api,
+      '/media': api,
       '/socket.io': { target: api, ws: true },
     },
   },

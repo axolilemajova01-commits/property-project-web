@@ -27,6 +27,7 @@ import {
   suitableStays,
   type StayRequest,
 } from './features/dispatch/model'
+import { Gallery } from './Photos'
 import { PlaceField } from './PlaceField'
 import type { BookingAction } from './features/dispatch/bookings'
 import { RequestHistory } from './features/dispatch/RequestHistory'
@@ -79,6 +80,12 @@ function writeIntent(intent: Intent | null) {
 }
 /** Opens a guest page in place of the current one, so Back skips the page being left. */
 const replacePage = (page: string) => location.replace('#guest/' + page)
+
+/** The photos for a booking: the kind of room the guest is getting first, then the property. */
+const bookedPhotos = (stay: Stay, room?: string) => [
+  ...(stay.roomTypes.find(item => item.name === room)?.photos ?? []),
+  ...stay.photos,
+]
 
 export function Guest({
   account,
@@ -449,6 +456,81 @@ export function Guest({
       )
       break
     }
+    case 'stay': {
+      const stay = catalogue?.find(item => item.id === reference)
+      content = (
+        <div className="wrap inner">
+          {stay ? (
+            <>
+              <PageTitle title={stay.name} description={stay.type + ' in ' + stay.city} />
+              <div className="split">
+                <div className="stay-page">
+                  <Gallery photos={stay.photos} name={stay.name} />
+                  {stay.text && <p>{stay.text}</p>}
+                  {stay.features.length > 0 && (
+                    <section>
+                      <h2>Facilities</h2>
+                      <p>{stay.features.join(', ')}</p>
+                    </section>
+                  )}
+                  <section>
+                    <h2>Rooms</h2>
+                    <ul className="room-list">
+                      {stay.roomTypes.map(room => (
+                        <li key={room.name}>
+                          {room.photos.length > 0 && (
+                            <Gallery photos={room.photos} name={room.name + ' at ' + stay.name} />
+                          )}
+                          <div>
+                            <h3>{room.name}</h3>
+                            <p>
+                              {room.category}, up to {room.capacity}{' '}
+                              {room.capacity === 1 ? 'guest' : 'guests'}
+                            </p>
+                            <p>
+                              <b>{money(room.rate)}</b> / night
+                            </p>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                </div>
+                <aside className="panel sticky form-stack booking-summary">
+                  <h2>From {money(stay.rate)} a night</h2>
+                  <p>
+                    Send a stay request for this area. Ntlo asks the nearest property that fits your dates and
+                    needs.
+                  </p>
+                  <button
+                    className="primary"
+                    onClick={() => {
+                      setDestination(nearestPlace(stay).name)
+                      setFeedback('')
+                      go('requirements')
+                    }}
+                  >
+                    Find a stay nearby
+                  </button>
+                </aside>
+              </div>
+            </>
+          ) : catalogueError ? (
+            <Empty>We couldn’t load this property. Refresh the page to try again.</Empty>
+          ) : catalogue ? (
+            <Empty>
+              <h2>Property unavailable</h2>
+              <button className="primary" onClick={() => go('explore')}>
+                View all stays
+              </button>
+            </Empty>
+          ) : (
+            <Empty>Loading property…</Empty>
+          )}
+        </div>
+      )
+      break
+    }
     case 'requirements':
       content = (
         <div className="wrap inner">
@@ -627,7 +709,7 @@ export function Guest({
             <div>
               {accepted ? (
                 <article className="panel details">
-                  <Photo src={accepted.image} alt={accepted.name} />
+                  <Gallery photos={bookedPhotos(accepted, active.room)} name={accepted.name} />
                   <div>
                     <h2>{accepted.name}</h2>
                     <p>
@@ -763,7 +845,7 @@ export function Guest({
               />
               <div className="split">
                 <article className="panel details">
-                  <Photo src={trip.stay.image} alt={trip.stay.name} />
+                  <Gallery photos={bookedPhotos(trip.stay, trip.room)} name={trip.stay.name} />
                   <div>
                     <h2>{trip.stay.name}</h2>
                     {trip.roomNumbers && <h3>{numbersLabel(trip.roomNumbers)}</h3>}
@@ -1082,15 +1164,7 @@ export function Guest({
     return (
       <div className={featured ? 'stay-list featured-stays' : 'stay-list'}>
         {list.map(stay => (
-          <button
-            className="stay-row"
-            key={stay.name}
-            onClick={() => {
-              setDestination(nearestPlace(stay).name)
-              setFeedback('')
-              go('requirements')
-            }}
-          >
+          <button className="stay-row" key={stay.name} onClick={() => go('stay/' + stay.id)}>
             <Photo src={stay.image} alt={stay.name} />
             <div className="stay-copy">
               <h3>{stay.name}</h3>
@@ -1107,7 +1181,7 @@ export function Guest({
                   </p>
                 )}
               </div>
-              <span className="stay-action">Find a stay nearby</span>
+              <span className="stay-action">View property</span>
             </div>
           </button>
         ))}

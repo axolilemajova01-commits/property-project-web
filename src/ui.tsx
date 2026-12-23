@@ -1,6 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { House } from 'lucide-react'
 import { BrandMark } from './Brand'
+
+const apiBase = (import.meta.env.VITE_API_URL ?? '').replace(/\/$/, '')
+
 export function useStored<T>(key: string, initial: T) {
   const [value, setValue] = useState<T>(() => {
     try {
@@ -43,7 +46,24 @@ export function Logo({ go }: { go: () => void }) {
   )
 }
 /** A property's photo, or a plain placeholder for properties that don't have one yet. */
-export function Photo({ src, alt }: { src: string; alt: string }) {
+export function Photo({
+  src,
+  alt,
+  sizes = '(max-width: 740px) 100vw, 640px',
+}: {
+  src: string
+  alt: string
+  /** How wide it is shown, so the browser can pick the small or the large file. */
+  sizes?: string
+}) {
+  // Uploaded photos come from the API in two sizes; the sample ones are part of this app.
+  if (src.startsWith('/media/')) {
+    const large = apiBase + src
+    const small = large.replace('.webp', '-small.webp')
+    return (
+      <img src={large} srcSet={small + ' 640w, ' + large + ' 1600w'} sizes={sizes} alt={alt} loading="lazy" />
+    )
+  }
   if (src) return <img src={src} alt={alt} loading="lazy" />
   return (
     <div className="photo-empty">

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import type { AuditEntry, ManagedProperty, PropertyRoom } from '../../shared'
 
 export type PropertyInput = Pick<ManagedProperty, 'name' | 'city' | 'type' | 'description' | 'features'>
-export type RoomInput = Omit<PropertyRoom, 'id' | 'units'> & {
+export type RoomInput = Omit<PropertyRoom, 'id' | 'units' | 'photos'> & {
   /** Every room of the type. New rooms have no id; a room left out is removed. */
   units: { id?: string; number: string }[]
 }
@@ -17,8 +17,8 @@ async function propertyFetch<T>(path: string, method = 'GET', body?: unknown, si
       method,
       credentials: 'include',
       cache: 'no-store',
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
-      body: body ? JSON.stringify(body) : undefined,
+      headers: body ? { 'Content-Type': body instanceof File ? body.type : 'application/json' } : undefined,
+      body: body instanceof File ? body : body ? JSON.stringify(body) : undefined,
       signal,
     })
   } catch {
@@ -70,7 +70,7 @@ export function useProperties(accountId: string | undefined, admin: boolean) {
     }
   }, [accountId, admin, version])
 
-  const save = useCallback(async (path: string, method: string, body: unknown) => {
+  const save = useCallback(async (path: string, method: string, body?: unknown) => {
     const { property } = await propertyFetch<{ property: ManagedProperty }>(path, method, body)
     setState(current => {
       if (!current) return current
@@ -106,6 +106,13 @@ export function useProperties(accountId: string | undefined, admin: boolean) {
       roomId: string,
       change: { unitIds: string[]; from: string; to: string; blocked: boolean },
     ) => save('/' + propertyId + '/rooms/' + roomId + '/blocks', 'PUT', change),
+    /** Adds a photo of the property, or of a room type. */
+    addPhoto: (propertyId: string, roomId: string | null, file: File) =>
+      save('/' + propertyId + '/photos' + (roomId ? '?room=' + roomId : ''), 'POST', file),
+    orderPhotos: (propertyId: string, roomId: string | null, photoIds: string[]) =>
+      save('/' + propertyId + '/photos/order', 'PUT', { roomId, photoIds }),
+    removePhoto: (propertyId: string, photoId: string) =>
+      save('/' + propertyId + '/photos/' + photoId, 'DELETE'),
     /** Moves a guest from one room to another of the same type. */
     moveStay: (propertyId: string, ref: string, from: string, to: string) =>
       save('/' + propertyId + '/stays/' + ref + '/room', 'PUT', { from, to }),

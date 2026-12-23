@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-The dev server forwards `/auth`, `/bookings`, `/properties`, `/graphql` and `/socket.io` to the API at http://localhost:4000. If the API runs elsewhere, start with `NTLO_API_URL` set to its address.
+The dev server forwards `/auth`, `/bookings`, `/properties`, `/media`, `/graphql` and `/socket.io` to the API at http://localhost:4000. If the API runs elsewhere, start with `NTLO_API_URL` set to its address.
 
 Open http://localhost:5173. Run `npm run build` to type-check and build the static site, and `npm run preview` to serve that build.
 
@@ -26,7 +26,7 @@ Sample accounts use the development password `ntlo-demo-2026` (see the ntlo-api 
 
 5. To list a new property, sign up as a provider, submit it, and add its room types and room numbers. It takes requests once the admin approves it in the **Verification Queue**.
 
-The app needs the `/bookings` and `/properties` routes in ntlo-api. The web app refreshes booking state every three seconds. Use separate browser profiles or devices for the guest and provider so their sessions stay independent. Properties, rooms, prices and blocked dates are saved in the API. Photo uploads aren't available yet. No payment is taken.
+The app needs the `/bookings` and `/properties` routes in ntlo-api. The web app refreshes booking state every three seconds. Use separate browser profiles or devices for the guest and provider so their sessions stay independent. Properties, rooms, prices and blocked dates are saved in the API. Providers add photos under **My Properties**, and a property needs at least one before an admin can approve it. No payment is taken.
 
 ## Code layout
 
