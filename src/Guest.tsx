@@ -28,7 +28,7 @@ import {
   type StayRequest,
 } from './features/dispatch/model'
 import { Gallery } from './Photos'
-import { PlaceField } from './PlaceField'
+import { PlaceField, usePlaces } from './PlaceField'
 import type { BookingAction } from './features/dispatch/bookings'
 import { RequestHistory } from './features/dispatch/RequestHistory'
 import type { Account } from './account'
@@ -108,6 +108,7 @@ export function Guest({
   bookingsLoaded: boolean
   bookingsError?: string
 }) {
+  usePlaces()
   const [destination, setDestination] = useDraft('ntlo-search-destination', '')
   const [start, setStart] = useDraft('ntlo-search-start', '')
   const [end, setEnd] = useDraft('ntlo-search-end', '')
@@ -1077,6 +1078,10 @@ export function Guest({
               </details>
             ))}
           </section>
+          <p>
+            Place names from <a href="https://www.geonames.org">GeoNames</a>, used under{' '}
+            <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> and changed for Ntlo.
+          </p>
         </div>
       )
       break

@@ -688,6 +688,20 @@ legend {
   font-size: var(--text-base);
 }
 /* Destination search with suggestions */
+/* Stacked, so the message sits under the box. */
+.place-field {
+  flex-direction: column;
+  align-items: stretch;
+}
+.place-field span {
+  flex: none;
+}
+.place-field .place-problem {
+  margin: var(--space-2) 0 0;
+  color: var(--error);
+  font-size: var(--text-sm);
+  font-weight: 450;
+}
 .place-field > label {
   display: contents;
 }
@@ -976,6 +990,7 @@ legend {
 
 /* 7. Guest pages -------------------------------------------------------- */
 .requirements-fields {
+  align-items: start;
   gap: var(--space-5) var(--space-6);
 }
 .requirements-fields .search-field {
